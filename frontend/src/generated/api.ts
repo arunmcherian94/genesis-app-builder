@@ -75,8 +75,11 @@ export interface components {
         };
     };
     responses: {
-        /** @description The request could not be parsed (for example malformed JSON). */
-        BadRequest: {
+        /**
+         * @description Any other client error, for example 400 malformed JSON (outside the Cloud Functions
+         *     runtime, which answers that itself), 413 body too large or 415 unsupported media type.
+         */
+        ClientError: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
                 [name: string]: unknown;
@@ -87,16 +90,6 @@ export interface components {
         };
         /** @description Missing, invalid or expired ID token. */
         Unauthenticated: {
-            headers: {
-                "X-Request-Id": components["headers"]["XRequestId"];
-                [name: string]: unknown;
-            };
-            content: {
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description No such route or resource. */
-        NotFound: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
                 [name: string]: unknown;
@@ -165,7 +158,10 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
+            405: components["responses"]["MethodNotAllowed"];
+            422: components["responses"]["ValidationFailed"];
             500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
         };
     };
     getMe: {
@@ -188,7 +184,10 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            405: components["responses"]["MethodNotAllowed"];
+            422: components["responses"]["ValidationFailed"];
             500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
         };
     };
 }
