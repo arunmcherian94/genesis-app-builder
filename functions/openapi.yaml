@@ -71,6 +71,81 @@ paths:
           $ref: "#/components/responses/ClientError"
         "500":
           $ref: "#/components/responses/Internal"
+  /v1/oauth/start:
+    post:
+      operationId: startOAuth
+      summary: Start connecting a HighLevel sub-account
+      description: |
+        Returns HighLevel's authorize URL with a signed, one-time `state` for the caller.
+        The browser then navigates to it; HighLevel redirects back to `/v1/oauth/callback`.
+      responses:
+        "200":
+          description: The URL to send the browser to.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthStart"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v1/oauth/callback:
+    get:
+      operationId: oauthCallback
+      summary: HighLevel's OAuth redirect target
+      description: |
+        Public: reached by a browser redirect from HighLevel (through the Firebase Hosting
+        rewrite), so there is no bearer token; the signed one-time `state` identifies the
+        user. Every outcome is a `302` to the app's dashboard: `?connected=<locationId>`
+        on success, `?connectError=<kind>` otherwise (`invalid_state`, `denied`,
+        `company_token`, `limit_reached`, `exchange_failed`). HighLevel may add query
+        parameters of its own, so unknown ones are allowed.
+      security: []
+      x-eov-allow-unknown-query-parameters: true
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 2048
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 2048
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        "302":
+          description: Redirect to the dashboard with the outcome in the query string.
+          headers:
+            Location:
+              description: The dashboard URL with `connected` or `connectError`.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
 components:
   securitySchemes:
     bearerAuth:
@@ -104,6 +179,15 @@ components:
           type:
             - string
             - "null"
+    OAuthStart:
+      type: object
+      additionalProperties: false
+      required: [authorizeUrl]
+      properties:
+        authorizeUrl:
+          type: string
+          format: uri
+          description: HighLevel's sub-account picker, with client ID, scopes and signed state.
     FieldError:
       type: object
       additionalProperties: false
