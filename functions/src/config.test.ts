@@ -15,6 +15,8 @@ describe("loadConfig", () => {
       corsAllowedOrigins: [...DEFAULTS.corsAllowedOrigins],
       maxInstances: 10,
       jsonBodyLimitBytes: 102400,
+      appBaseUrl: DEFAULTS.appBaseUrl,
+      highLevel: { ...DEFAULTS.highLevel, scopes: [...DEFAULTS.highLevel.scopes] },
     });
   });
 
@@ -24,13 +26,41 @@ describe("loadConfig", () => {
       FUNCTION_TIMEOUT_SECONDS: "60",
       CORS_ALLOWED_ORIGINS: " https://a.example , ,https://*-b.example ",
     });
-    expect(config).toEqual({
+    expect(config).toMatchObject({
       region: "europe-west1",
       timeoutSeconds: 60,
       corsAllowedOrigins: ["https://a.example", "https://*-b.example"],
       maxInstances: 10,
       jsonBodyLimitBytes: 102400,
     });
+  });
+
+  it("reads the HighLevel settings and trims trailing slashes", () => {
+    const config = loadConfig({
+      APP_BASE_URL: "http://localhost:5173/",
+      HL_API_BASE_URL: "https://hl.example/",
+      HL_SCOPES: "contacts.readonly, locations.readonly  calendars.readonly",
+      HL_REDIRECT_URI: "http://localhost:5000/v1/oauth/callback",
+      OAUTH_STATE_TTL_SECONDS: "120",
+      HL_MAX_CONNECTIONS_PER_USER: "3",
+    });
+    expect(config.appBaseUrl).toBe("http://localhost:5173");
+    expect(config.highLevel).toMatchObject({
+      apiBaseUrl: "https://hl.example",
+      scopes: ["contacts.readonly", "locations.readonly", "calendars.readonly"],
+      redirectUri: "http://localhost:5000/v1/oauth/callback",
+      stateTtlSeconds: 120,
+      maxConnectionsPerUser: 3,
+    });
+  });
+
+  it("bounds the OAuth state lifetime and HighLevel timeout", () => {
+    expect(() => loadConfig({ OAUTH_STATE_TTL_SECONDS: "3601" })).toThrow(
+      "OAUTH_STATE_TTL_SECONDS must be at most 3600",
+    );
+    expect(() => loadConfig({ HL_REQUEST_TIMEOUT_MS: "60001" })).toThrow(
+      "HL_REQUEST_TIMEOUT_MS must be at most 60000",
+    );
   });
 
   it("treats blank values as unset", () => {

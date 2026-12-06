@@ -16,6 +16,35 @@ export interface Config {
   maxInstances: number;
   /** Largest JSON request body accepted, in bytes; larger gets 413. */
   jsonBodyLimitBytes: number;
+  /** HighLevel OAuth and connections (S3). */
+  highLevel: HighLevelConfig;
+  /** Base URL of the Genesis web app; the OAuth callback redirects here. */
+  appBaseUrl: string;
+}
+
+export interface HighLevelConfig {
+  /** HighLevel's sub-account picker (authorize) URL. */
+  authorizeUrl: string;
+  /** Token endpoint for code exchange and refresh. */
+  tokenUrl: string;
+  /** Base URL of HighLevel's REST API. */
+  apiBaseUrl: string;
+  /** `Version` header for the Locations API. */
+  locationsApiVersion: string;
+  /** Scopes requested on connect (sent space-separated). */
+  scopes: string[];
+  /** Redirect URI registered on the HighLevel app; must match exactly. */
+  redirectUri: string;
+  /** Lifetime of a signed OAuth `state`, in seconds. */
+  stateTtlSeconds: number;
+  /** Timeout of each outbound HighLevel call, in milliseconds. */
+  requestTimeoutMs: number;
+  /** Most connected sub-accounts per user (D22). */
+  maxConnectionsPerUser: number;
+  /** Refresh a token this many seconds before it expires. */
+  tokenRefreshSkewSeconds: number;
+  /** How long a refresh lock is held before another caller may take over. */
+  refreshLockSeconds: number;
 }
 
 /**
@@ -39,6 +68,15 @@ export const MAX_FUNCTION_INSTANCES = 100;
  */
 export const MAX_JSON_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 
+/**
+ * Upper bound for OAUTH_STATE_TTL_SECONDS (1 h). HighLevel's codes live 5
+ * minutes; a state that outlives a whole sign-in session buys nothing.
+ */
+export const MAX_OAUTH_STATE_TTL_SECONDS = 3600;
+
+/** Upper bound for HL_REQUEST_TIMEOUT_MS (60 s), well inside the function timeout. */
+export const MAX_HL_REQUEST_TIMEOUT_MS = 60_000;
+
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
@@ -47,6 +85,37 @@ export const DEFAULTS = {
   maxInstances: 10,
   // Express's own default (100 KiB); raise when an endpoint needs more.
   jsonBodyLimitBytes: 100 * 1024,
+  appBaseUrl: "https://genesis-app-builder-989e5.web.app",
+  highLevel: {
+    // HighLevel's docs say to copy the app's "Installation URL"; this base plus
+    // our own parameters is to be verified on the first live connect (S3 P3).
+    authorizeUrl: "https://marketplace.gohighlevel.com/oauth/chooselocation",
+    tokenUrl: "https://services.leadconnectorhq.com/oauth/token",
+    apiBaseUrl: "https://services.leadconnectorhq.com",
+    // To verify live (S3 P5): the docs page lists "v3"; 2021-07-28 is the
+    // long-standing Locations API version.
+    locationsApiVersion: "2021-07-28",
+    // The 11 scopes registered on the HighLevel app (D29).
+    scopes: [
+      "contacts.readonly",
+      "conversations.readonly",
+      "conversations/message.readonly",
+      "calendars.readonly",
+      "calendars/events.readonly",
+      "locations.readonly",
+      "locations/customFields.readonly",
+      "locations/tags.readonly",
+      "contacts.write",
+      "calendars/events.write",
+      "conversations/message.write",
+    ],
+    redirectUri: "https://genesis-app-builder-989e5.web.app/v1/oauth/callback",
+    stateTtlSeconds: 600,
+    requestTimeoutMs: 10_000,
+    maxConnectionsPerUser: 10,
+    tokenRefreshSkewSeconds: 300,
+    refreshLockSeconds: 30,
+  },
   corsAllowedOrigins: [
     // Firebase Hosting (deployed frontend)
     "https://genesis-app-builder-989e5.web.app",
@@ -88,7 +157,58 @@ export function loadConfig(env: Env = process.env): Config {
       DEFAULTS.jsonBodyLimitBytes,
       MAX_JSON_BODY_LIMIT_BYTES,
     ),
+    appBaseUrl: trimSlash(nonEmpty(env.APP_BASE_URL) ?? DEFAULTS.appBaseUrl),
+    highLevel: loadHighLevel(env),
   };
+}
+
+function loadHighLevel(env: Env): HighLevelConfig {
+  const d = DEFAULTS.highLevel;
+  return {
+    authorizeUrl: nonEmpty(env.HL_AUTHORIZE_URL) ?? d.authorizeUrl,
+    tokenUrl: nonEmpty(env.HL_TOKEN_URL) ?? d.tokenUrl,
+    apiBaseUrl: trimSlash(nonEmpty(env.HL_API_BASE_URL) ?? d.apiBaseUrl),
+    locationsApiVersion: nonEmpty(env.HL_LOCATIONS_API_VERSION) ?? d.locationsApiVersion,
+    scopes: wordList(env.HL_SCOPES) ?? [...d.scopes],
+    redirectUri: nonEmpty(env.HL_REDIRECT_URI) ?? d.redirectUri,
+    stateTtlSeconds: positiveInt(
+      "OAUTH_STATE_TTL_SECONDS",
+      env.OAUTH_STATE_TTL_SECONDS,
+      d.stateTtlSeconds,
+      MAX_OAUTH_STATE_TTL_SECONDS,
+    ),
+    requestTimeoutMs: positiveInt(
+      "HL_REQUEST_TIMEOUT_MS",
+      env.HL_REQUEST_TIMEOUT_MS,
+      d.requestTimeoutMs,
+      MAX_HL_REQUEST_TIMEOUT_MS,
+    ),
+    maxConnectionsPerUser: positiveInt(
+      "HL_MAX_CONNECTIONS_PER_USER",
+      env.HL_MAX_CONNECTIONS_PER_USER,
+      d.maxConnectionsPerUser,
+    ),
+    tokenRefreshSkewSeconds: positiveInt(
+      "HL_TOKEN_REFRESH_SKEW_SECONDS",
+      env.HL_TOKEN_REFRESH_SKEW_SECONDS,
+      d.tokenRefreshSkewSeconds,
+    ),
+    refreshLockSeconds: positiveInt(
+      "HL_REFRESH_LOCK_SECONDS",
+      env.HL_REFRESH_LOCK_SECONDS,
+      d.refreshLockSeconds,
+    ),
+  };
+}
+
+function trimSlash(value: string): string {
+  return value.replace(/\/+$/, "");
+}
+
+/** Splits a space- or comma-separated list; undefined if empty. */
+function wordList(value: string | undefined): string[] | undefined {
+  const words = (value ?? "").split(/[\s,]+/).filter((w) => w.length > 0);
+  return words.length > 0 ? words : undefined;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
