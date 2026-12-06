@@ -1,0 +1,5 @@
+{
+  // Build config: compiles src/ to lib/ without the test files.
+  "extends": "./tsconfig.json",
+  "exclude": ["src/**/*.test.ts"]
+}
