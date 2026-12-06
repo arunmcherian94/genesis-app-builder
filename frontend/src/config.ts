@@ -48,14 +48,21 @@ function resolveAuthEmulatorUrl(): string | null {
 export const authEmulatorUrl: string | null = resolveAuthEmulatorUrl()
 
 // Firestore emulator as `host:port`: dev builds only. `off` disables it.
-function resolveFirestoreEmulatorHost(): string | null {
+/** host:port to {host, port}; a missing part, or a port that is not a number, uses the default. */
+export function parseEmulatorHost(raw: string): { host: string; port: number } {
+  const [defHost = '', defPort = ''] = DEFAULT_DEV_FIRESTORE_EMULATOR_HOST.split(':')
+  const [host, port] = raw.split(':')
+  return { host: host || defHost, port: positiveInt(port, Number(defPort)) }
+}
+
+function resolveFirestoreEmulator(): { host: string; port: number } | null {
   if (!import.meta.env.DEV) return null
   const raw = import.meta.env.VITE_FIRESTORE_EMULATOR_HOST
   if (raw === 'off') return null
-  return raw || DEFAULT_DEV_FIRESTORE_EMULATOR_HOST
+  return parseEmulatorHost(raw || DEFAULT_DEV_FIRESTORE_EMULATOR_HOST)
 }
 
-export const firestoreEmulatorHost: string | null = resolveFirestoreEmulatorHost()
+export const firestoreEmulator: { host: string; port: number } | null = resolveFirestoreEmulator()
 
 export const oauthBindingMaxAgeSeconds: number = positiveInt(
   import.meta.env.VITE_OAUTH_BINDING_MAX_AGE_SECONDS,
