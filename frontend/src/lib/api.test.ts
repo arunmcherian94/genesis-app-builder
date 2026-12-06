@@ -96,6 +96,16 @@ describe('apiFetch', () => {
     expect((err as ApiError).title).toMatch(/timed out/)
   })
 
+  it('maps a getIdToken failure to status 0 without calling fetch', async () => {
+    authMock.auth.currentUser = {
+      getIdToken: () => Promise.reject(new Error('token refresh failed')),
+    }
+    const err = await apiFetch('/v1/me').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err).toMatchObject({ status: 0, title: 'Could not authenticate' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('honours a caller abort', async () => {
     fetchMock.mockImplementation(
       (_url, init) =>

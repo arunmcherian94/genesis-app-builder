@@ -38,9 +38,6 @@ function isProblem(body: unknown): body is Problem {
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  // getIdToken() returns the cached token and refreshes it by itself when near expiry.
-  const token = await auth.currentUser?.getIdToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
 
   const controller = new AbortController()
   let timedOut = false
@@ -54,6 +51,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   else callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
 
   try {
+    // getIdToken() returns the cached token and refreshes it by itself when near expiry.
+    let token: string | undefined
+    try {
+      token = await auth.currentUser?.getIdToken()
+    } catch {
+      throw new ApiError({ status: 0, title: 'Could not authenticate' })
+    }
+    if (token) headers.set('Authorization', `Bearer ${token}`)
     const res = await fetch(`${apiBaseUrl}${path}`, {
       ...init,
       headers,
