@@ -3,8 +3,8 @@
 // and stores the connection. No HTTP here (routes.ts maps the results).
 //
 // Logging: one "oauth" line per start and per callback outcome, with
-// requestId, uid and locationId. Never the code, state, nonce, tokens or
-// client secret.
+// requestId, uid and locationId. Never the code, state, nonce, browser
+// binding, tokens or client secret.
 import type { HighLevelConfig } from "../config.js";
 import {
   exchangeCode,
@@ -15,7 +15,7 @@ import {
 } from "../highlevel/oauthClient.js";
 import type { Logger } from "../lib/logger.js";
 import type { OAuthRepo } from "./repo.js";
-import { newNonce, signState, verifyState } from "./state.js";
+import { bindingMatches, hashBinding, newBrowserBinding, newNonce, signState, verifyState } from "./state.js";
 
 export interface OAuthSecrets {
   clientId: string;
@@ -42,6 +42,7 @@ export interface OAuthContext {
 /** The `connectError` values the dashboard understands (S3 P1). */
 export type ConnectErrorKind =
   | "invalid_state"
+  | "browser_mismatch"
   | "denied"
   | "company_token"
   | "limit_reached"
@@ -53,6 +54,14 @@ export interface CallbackQuery {
   code?: string | undefined;
   state?: string | undefined;
   error?: string | undefined;
+  /** The raw browser binding from the `__session` cookie, if any. */
+  binding?: string | undefined;
+}
+
+export interface StartResult {
+  authorizeUrl: string;
+  /** Raw value for the browser's `__session` cookie; only its hash is in the state. */
+  browserBinding: string;
 }
 
 /**
@@ -76,16 +85,17 @@ function loadSecrets(deps: OAuthDeps): OAuthSecrets {
   return s;
 }
 
-export async function startOAuth(ctx: OAuthContext, uid: string, requestId: string): Promise<string> {
+export async function startOAuth(ctx: OAuthContext, uid: string, requestId: string): Promise<StartResult> {
   const { config, deps } = ctx;
   const nowMs = (deps.now ?? Date.now)();
   // Whole seconds, so the stored expiry and the signed one are identical.
   const exp = Math.floor(nowMs / 1000) + config.stateTtlSeconds;
   const nonce = newNonce();
+  const browserBinding = newBrowserBinding();
   const secrets = loadSecrets(deps);
 
   await deps.repo.createState(nonce, uid, exp * 1000);
-  const state = signState({ uid, nonce, exp }, secrets.stateSigningSecret);
+  const state = signState({ uid, nonce, exp, bh: hashBinding(browserBinding) }, secrets.stateSigningSecret);
 
   const url = new URL(config.authorizeUrl);
   url.search = new URLSearchParams({
@@ -97,7 +107,7 @@ export async function startOAuth(ctx: OAuthContext, uid: string, requestId: stri
   }).toString();
 
   ctx.logger.info("oauth", { requestId, step: "start", uid });
-  return url.toString();
+  return { authorizeUrl: url.toString(), browserBinding };
 }
 
 export async function handleCallback(
@@ -119,12 +129,17 @@ export async function handleCallback(
     return fail("denied", { reason: query.error !== undefined ? "error_param" : "no_code" });
   }
 
-  // 2. Our signature and expiry; then the one-time nonce (replay).
+  // 2. Our signature and expiry; then the browser binding (login-CSRF, P11);
+  // only then the one-time nonce (replay), so a request from the wrong
+  // browser cannot burn the real user's state.
   const secrets = loadSecrets(deps);
   if (!query.state) return fail("invalid_state", { reason: "no_state" });
   const verified = verifyState(query.state, secrets.stateSigningSecret, nowMs);
   if (!verified.ok) return fail("invalid_state", { reason: verified.reason });
-  const { uid, nonce } = verified.payload;
+  const { uid, nonce, bh } = verified.payload;
+  if (!bindingMatches(query.binding, bh)) {
+    return fail("browser_mismatch", { uid, reason: query.binding ? "cookie_mismatch" : "no_cookie" });
+  }
   if (!(await deps.repo.consumeState(nonce, uid, nowMs))) {
     return fail("invalid_state", { reason: "nonce_rejected", uid });
   }

@@ -2,11 +2,19 @@ import { createHmac } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { newNonce, signState, verifyState, type StatePayload } from "./state.js";
+import {
+  bindingMatches,
+  hashBinding,
+  newBrowserBinding,
+  newNonce,
+  signState,
+  verifyState,
+  type StatePayload,
+} from "./state.js";
 
 const SECRET = "test-state-secret";
 const NOW = 1_800_000_000_000;
-const payload: StatePayload = { uid: "user-1", nonce: newNonce(), exp: NOW / 1000 + 600 };
+const payload: StatePayload = { uid: "user-1", nonce: newNonce(), exp: NOW / 1000 + 600, bh: hashBinding("b") };
 
 /** Signs an arbitrary body the same way signState does. */
 function signRaw(body: string): string {
@@ -61,12 +69,38 @@ describe("state", () => {
   it("rejects a correctly signed but malformed payload", () => {
     const bodies = [
       Buffer.from("not json").toString("base64url"),
-      ...[{ uid: "u" }, { uid: "", nonce: "n", exp: 1 }, "str", null].map((v) =>
+      ...[
+        { uid: "u" },
+        { uid: "", nonce: "n", exp: 1, bh: "h" },
+        { uid: "u", nonce: "n", exp: 9e9 },
+        { uid: "u", nonce: "n", exp: 9e9, bh: "" },
+        "str",
+        null,
+      ].map((v) =>
         Buffer.from(JSON.stringify(v)).toString("base64url"),
       ),
     ];
     for (const body of bodies) {
       expect(verifyState(signRaw(body), SECRET, NOW)).toEqual({ ok: false, reason: "bad_format" });
     }
+  });
+});
+
+describe("browser binding", () => {
+  it("is 32 random bytes, base64url", () => {
+    const b = newBrowserBinding();
+    expect(Buffer.from(b, "base64url")).toHaveLength(32);
+    expect(newBrowserBinding()).not.toBe(b);
+  });
+
+  it("matches only the value it was hashed from", () => {
+    const b = newBrowserBinding();
+    const h = hashBinding(b);
+    expect(h).not.toContain(b);
+    expect(bindingMatches(b, h)).toBe(true);
+    expect(bindingMatches(newBrowserBinding(), h)).toBe(false);
+    expect(bindingMatches(undefined, h)).toBe(false);
+    expect(bindingMatches("", h)).toBe(false);
+    expect(bindingMatches(b, "short")).toBe(false);
   });
 });

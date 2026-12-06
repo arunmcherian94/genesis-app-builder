@@ -10,7 +10,7 @@ import type { FetchFn } from "../highlevel/oauthClient.js";
 import type { Logger } from "../lib/logger.js";
 import type { ConnectionInput, OAuthRepo, SaveResult } from "./repo.js";
 import type { OAuthSecrets } from "./service.js";
-import { newNonce, signState } from "./state.js";
+import { hashBinding, newNonce, signState } from "./state.js";
 
 const ID_TOKEN = "firebase-id-token";
 const UID = "user-1";
@@ -113,24 +113,32 @@ function setup(opts: { fetch?: FetchFn; env?: Record<string, string> } = {}) {
   return { app, fetch, lines, ...mem };
 }
 
-async function start(app: ReturnType<typeof setup>["app"]): Promise<URL> {
+/** A fixed browser binding for hand-signed states in tests. */
+const BINDING = "test-browser-binding";
+const BH = hashBinding(BINDING);
+
+async function start(app: ReturnType<typeof setup>["app"]) {
   const res = await request(app).post("/v1/oauth/start").set("Authorization", `Bearer ${ID_TOKEN}`);
   expect(res.status).toBe(200);
-  return new URL(res.body.authorizeUrl as string);
+  const url = new URL(res.body.authorizeUrl as string);
+  return { url, state: url.searchParams.get("state") ?? "", binding: res.body.browserBinding as string };
 }
 
-async function callback(app: ReturnType<typeof setup>["app"], query: Record<string, string>) {
-  const res = await request(app).get(`/v1/oauth/callback?${new URLSearchParams(query).toString()}`);
+/** Calls back like HighLevel's redirect; `binding` goes in the `__session` cookie when given. */
+async function callback(app: ReturnType<typeof setup>["app"], query: Record<string, string>, binding?: string) {
+  const req = request(app).get(`/v1/oauth/callback?${new URLSearchParams(query).toString()}`);
+  if (binding !== undefined) req.set("Cookie", `other=1; __session=${binding}`);
+  const res = await req;
   expect(res.status).toBe(302);
   const location = new URL(res.headers.location as string);
   expect(`${location.origin}${location.pathname}`).toBe(`${APP}/dashboard`);
   return Object.fromEntries(location.searchParams);
 }
 
-/** Starts, then calls back with the issued state and a code. */
+/** Starts, then calls back from the same browser with the issued state and a code. */
 async function connect(s: ReturnType<typeof setup>) {
-  const url = await start(s.app);
-  return callback(s.app, { code: CODE, state: url.searchParams.get("state") ?? "" });
+  const { state, binding } = await start(s.app);
+  return callback(s.app, { code: CODE, state }, binding);
 }
 
 const tokenCalls = (fetch: FetchFn) =>
@@ -139,8 +147,12 @@ const tokenCalls = (fetch: FetchFn) =>
 describe("POST /v1/oauth/start", () => {
   it("start returns the authorize URL", async () => {
     const s = setup();
-    const url = await start(s.app);
+    const { url, binding } = await start(s.app);
     expect(`${url.origin}${url.pathname}`).toBe("https://marketplace.gohighlevel.com/oauth/chooselocation");
+    // A fresh 32-byte binding for the browser; it is not in the URL (only its hash, inside the state).
+    expect(Buffer.from(binding, "base64url")).toHaveLength(32);
+    expect(url.toString()).not.toContain(binding);
+    expect((await start(s.app)).binding).not.toBe(binding);
     const q = url.searchParams;
     expect(q.get("response_type")).toBe("code");
     expect(q.get("client_id")).toBe(SECRETS.clientId);
@@ -149,8 +161,8 @@ describe("POST /v1/oauth/start", () => {
     expect(q.get("scope")?.split(" ")).toHaveLength(11);
     expect(q.get("state")).toMatch(/^[\w-]+\.[\w-]+$/);
 
-    // One nonce recorded for this user, expiring after the configured TTL.
-    expect([...s.states.values()]).toEqual([{ uid: UID, expiresAtMs: NOW + 600_000, usedAtMs: null }]);
+    // One nonce per start recorded for this user, expiring after the configured TTL.
+    expect([...s.states.values()][0]).toEqual({ uid: UID, expiresAtMs: NOW + 600_000, usedAtMs: null });
   });
 
   it("start needs a token", async () => {
@@ -224,19 +236,19 @@ describe("GET /v1/oauth/callback", () => {
 
   it("callback rejects forged state", async () => {
     const s = setup();
-    const url = await start(s.app);
-    const issued = url.searchParams.get("state") ?? "";
+    const { state: issued, binding } = await start(s.app);
     const nonce = [...s.states.keys()][0] ?? "";
+    const bh = hashBinding(binding);
     for (const state of [
       // Signed with another secret, for a real nonce.
-      signState({ uid: UID, nonce, exp: NOW / 1000 + 600 }, "attacker-secret-0123456789abcdef0123"),
+      signState({ uid: UID, nonce, exp: NOW / 1000 + 600, bh }, "attacker-secret-0123456789abcdef0123"),
       // Our signature over a different payload.
-      `${Buffer.from(JSON.stringify({ uid: "attacker", nonce, exp: 9e9 })).toString("base64url")}.${issued.split(".")[1]}`,
+      `${Buffer.from(JSON.stringify({ uid: "attacker", nonce, exp: 9e9, bh })).toString("base64url")}.${issued.split(".")[1]}`,
       "garbage",
     ]) {
-      expect(await callback(s.app, { code: CODE, state })).toEqual({ connectError: "invalid_state" });
+      expect(await callback(s.app, { code: CODE, state }, binding)).toEqual({ connectError: "invalid_state" });
     }
-    expect(await callback(s.app, { code: CODE })).toEqual({ connectError: "invalid_state" });
+    expect(await callback(s.app, { code: CODE }, binding)).toEqual({ connectError: "invalid_state" });
     expect(tokenCalls(s.fetch)).toBe(0);
     expect(s.connections.size).toBe(0);
   });
@@ -245,31 +257,34 @@ describe("GET /v1/oauth/callback", () => {
     const s = setup();
     const nonce = newNonce();
     await s.repo.createState(nonce, UID, NOW - 1000);
-    const state = signState({ uid: UID, nonce, exp: NOW / 1000 - 1 }, SECRETS.stateSigningSecret);
-    expect(await callback(s.app, { code: CODE, state })).toEqual({ connectError: "invalid_state" });
+    const state = signState({ uid: UID, nonce, exp: NOW / 1000 - 1, bh: BH }, SECRETS.stateSigningSecret);
+    expect(await callback(s.app, { code: CODE, state }, BINDING)).toEqual({ connectError: "invalid_state" });
 
     // Signature still in date but the stored nonce expired: also rejected.
     const nonce2 = newNonce();
     await s.repo.createState(nonce2, UID, NOW);
-    const state2 = signState({ uid: UID, nonce: nonce2, exp: NOW / 1000 + 60 }, SECRETS.stateSigningSecret);
-    expect(await callback(s.app, { code: CODE, state: state2 })).toEqual({ connectError: "invalid_state" });
+    const state2 = signState({ uid: UID, nonce: nonce2, exp: NOW / 1000 + 60, bh: BH }, SECRETS.stateSigningSecret);
+    expect(await callback(s.app, { code: CODE, state: state2 }, BINDING)).toEqual({
+      connectError: "invalid_state",
+    });
     expect(tokenCalls(s.fetch)).toBe(0);
   });
 
   it("replayed state", async () => {
     const s = setup();
-    const url = await start(s.app);
-    const state = url.searchParams.get("state") ?? "";
-    expect(await callback(s.app, { code: CODE, state })).toEqual({ connected: "loc-1" });
-    expect(await callback(s.app, { code: CODE, state })).toEqual({ connectError: "invalid_state" });
+    const { state, binding } = await start(s.app);
+    expect(await callback(s.app, { code: CODE, state }, binding)).toEqual({ connected: "loc-1" });
+    expect(await callback(s.app, { code: CODE, state }, binding)).toEqual({ connectError: "invalid_state" });
     expect(tokenCalls(s.fetch)).toBe(1);
 
     // A validly signed state whose nonce was never issued (or belongs to someone else).
     const otherUser = newNonce();
     await s.repo.createState(otherUser, "user-2", NOW + 60_000);
     for (const nonce of [newNonce(), otherUser]) {
-      const forged = signState({ uid: UID, nonce, exp: NOW / 1000 + 60 }, SECRETS.stateSigningSecret);
-      expect(await callback(s.app, { code: CODE, state: forged })).toEqual({ connectError: "invalid_state" });
+      const forged = signState({ uid: UID, nonce, exp: NOW / 1000 + 60, bh: BH }, SECRETS.stateSigningSecret);
+      expect(await callback(s.app, { code: CODE, state: forged }, BINDING)).toEqual({
+        connectError: "invalid_state",
+      });
     }
     expect(tokenCalls(s.fetch)).toBe(1);
   });
@@ -307,13 +322,12 @@ describe("GET /v1/oauth/callback", () => {
 
   it("denied or missing code", async () => {
     const s = setup();
-    const url = await start(s.app);
-    const state = url.searchParams.get("state") ?? "";
-    expect(await callback(s.app, { error: "access_denied", state })).toEqual({ connectError: "denied" });
-    expect(await callback(s.app, { error: "access_denied", code: CODE, state })).toEqual({
+    const { state, binding } = await start(s.app);
+    expect(await callback(s.app, { error: "access_denied", state }, binding)).toEqual({ connectError: "denied" });
+    expect(await callback(s.app, { error: "access_denied", code: CODE, state }, binding)).toEqual({
       connectError: "denied",
     });
-    expect(await callback(s.app, { state })).toEqual({ connectError: "denied" });
+    expect(await callback(s.app, { state }, binding)).toEqual({ connectError: "denied" });
     expect(await callback(s.app, {})).toEqual({ connectError: "denied" });
     expect(tokenCalls(s.fetch)).toBe(0);
     expect(s.connections.size).toBe(0);
@@ -321,11 +335,36 @@ describe("GET /v1/oauth/callback", () => {
 
   it("allows HighLevel's extra query parameters", async () => {
     const s = setup();
-    const url = await start(s.app);
-    const state = url.searchParams.get("state") ?? "";
-    expect(await callback(s.app, { code: CODE, state, locationId: "x", extra: "1" })).toEqual({
+    const { state, binding } = await start(s.app);
+    expect(await callback(s.app, { code: CODE, state, locationId: "x", extra: "1" }, binding)).toEqual({
       connected: "loc-1",
     });
+  });
+
+  it("browser binding: matching cookie connects", async () => {
+    const s = setup();
+    const { state, binding } = await start(s.app);
+    // A percent-encoded cookie value decodes to the same binding.
+    expect(await callback(s.app, { code: CODE, state }, encodeURIComponent(binding))).toEqual({
+      connected: "loc-1",
+    });
+  });
+
+  it("browser binding: missing or wrong cookie is browser_mismatch, no exchange, nonce kept", async () => {
+    const s = setup();
+    const { state, binding } = await start(s.app);
+    const other = await start(s.app); // someone else's flow, e.g. an attacker's own binding
+    expect(await callback(s.app, { code: CODE, state })).toEqual({ connectError: "browser_mismatch" });
+    expect(await callback(s.app, { code: CODE, state }, other.binding)).toEqual({
+      connectError: "browser_mismatch",
+    });
+    expect(await callback(s.app, { code: CODE, state }, "")).toEqual({ connectError: "browser_mismatch" });
+    expect(tokenCalls(s.fetch)).toBe(0);
+    expect(s.connections.size).toBe(0);
+    expect([...s.states.values()].every((st) => st.usedAtMs === null)).toBe(true);
+
+    // The real browser can still finish: the mismatches did not burn the nonce.
+    expect(await callback(s.app, { code: CODE, state }, binding)).toEqual({ connected: "loc-1" });
   });
 
   it("exchange failure", async () => {
@@ -356,10 +395,10 @@ describe("GET /v1/oauth/callback", () => {
 describe("logging", () => {
   it("logs carry no tokens", async () => {
     const s = setup();
-    const url = await start(s.app);
-    const state = url.searchParams.get("state") ?? "";
-    await callback(s.app, { code: CODE, state });
-    await callback(s.app, { code: CODE, state }); // replay -> invalid_state
+    const { state, binding } = await start(s.app);
+    await callback(s.app, { code: CODE, state }); // no cookie -> browser_mismatch
+    await callback(s.app, { code: CODE, state }, binding);
+    await callback(s.app, { code: CODE, state }, binding); // replay -> invalid_state
     const failing = setup({ fetch: hlFetch({ status: 400, body: { access_token: ACCESS } }) });
     await connect(failing);
 
@@ -374,6 +413,7 @@ describe("logging", () => {
       REFRESH,
       state,
       nonce,
+      binding,
       SECRETS.clientSecret,
       SECRETS.stateSigningSecret,
     ]) {

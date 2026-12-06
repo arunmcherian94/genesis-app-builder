@@ -2,13 +2,20 @@
 // The signature proves we issued it and binds it to a uid and expiry; the
 // one-time nonce (consumed in Firestore by the callback) stops replays, which
 // a signature alone cannot.
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+//
+// Browser binding (S3 P11, login-CSRF): start also returns a random value the
+// web app keeps in the `__session` cookie; the state carries only its SHA-256
+// (`bh`), and the callback requires the cookie to hash to it. So a connect
+// link started by someone else cannot finish in another person's browser.
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export interface StatePayload {
   uid: string;
   nonce: string;
   /** Expiry, epoch seconds (JWT convention). */
   exp: number;
+  /** SHA-256 (base64url) of the browser binding; the raw value is never stored. */
+  bh: string;
 }
 
 export type StateFailure = "bad_format" | "bad_signature" | "expired";
@@ -20,6 +27,23 @@ const NONCE_BYTES = 32;
 
 export function newNonce(): string {
   return randomBytes(NONCE_BYTES).toString("base64url");
+}
+
+/** A fresh browser binding, as strong as a nonce. */
+export function newBrowserBinding(): string {
+  return randomBytes(NONCE_BYTES).toString("base64url");
+}
+
+export function hashBinding(binding: string): string {
+  return createHash("sha256").update(binding).digest("base64url");
+}
+
+/** True when `binding` (from the cookie) hashes to `expectedHash` (from the state); constant time. */
+export function bindingMatches(binding: string | undefined, expectedHash: string): boolean {
+  if (!binding) return false;
+  const given = Buffer.from(hashBinding(binding), "base64url");
+  const expected = Buffer.from(expectedHash, "base64url");
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 function sign(data: string, secret: string): Buffer {
@@ -40,7 +64,9 @@ function isPayload(value: unknown): value is StatePayload {
     typeof v.nonce === "string" &&
     v.nonce !== "" &&
     typeof v.exp === "number" &&
-    Number.isFinite(v.exp)
+    Number.isFinite(v.exp) &&
+    typeof v.bh === "string" &&
+    v.bh !== ""
   );
 }
 
@@ -68,5 +94,5 @@ export function verifyState(token: string, secret: string, nowMs: number): Verif
   }
   if (!isPayload(payload)) return { ok: false, reason: "bad_format" };
   if (payload.exp * 1000 <= nowMs) return { ok: false, reason: "expired" };
-  return { ok: true, payload: { uid: payload.uid, nonce: payload.nonce, exp: payload.exp } };
+  return { ok: true, payload: { uid: payload.uid, nonce: payload.nonce, exp: payload.exp, bh: payload.bh } };
 }
