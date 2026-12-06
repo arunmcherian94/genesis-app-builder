@@ -12,6 +12,8 @@ const config = loadConfig();
 setGlobalOptions({
   region: config.region,
   timeoutSeconds: config.timeoutSeconds,
+  // Cost ceiling under a flood (FUNCTION_MAX_INSTANCES, D34).
+  maxInstances: config.maxInstances,
 });
 
 export const api = onRequest(createApp(config));
