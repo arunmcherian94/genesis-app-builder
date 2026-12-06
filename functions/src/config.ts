@@ -14,6 +14,13 @@ export interface Config {
   corsAllowedOrigins: string[];
 }
 
+/**
+ * Longest run time a 2nd-gen HTTP function can have (platform limit, 3600 s).
+ * A larger FUNCTION_TIMEOUT_SECONDS would be rejected at deploy time, so fail
+ * at load instead.
+ */
+export const MAX_FUNCTION_TIMEOUT_SECONDS = 3600;
+
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
@@ -41,6 +48,7 @@ export function loadConfig(env: Env = process.env): Config {
       "FUNCTION_TIMEOUT_SECONDS",
       env.FUNCTION_TIMEOUT_SECONDS,
       DEFAULTS.timeoutSeconds,
+      MAX_FUNCTION_TIMEOUT_SECONDS,
     ),
     corsAllowedOrigins: originList(env.CORS_ALLOWED_ORIGINS) ?? [
       ...DEFAULTS.corsAllowedOrigins,
@@ -53,12 +61,23 @@ function nonEmpty(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-/** Parses a positive integer; a set but invalid value fails at startup. */
-function positiveInt(name: string, value: string | undefined, fallback: number): number {
+/**
+ * Parses a positive integer, optionally capped at `max`; a set but invalid
+ * value fails at startup.
+ */
+function positiveInt(
+  name: string,
+  value: string | undefined,
+  fallback: number,
+  max?: number,
+): number {
   const raw = nonEmpty(value);
   if (raw === undefined) return fallback;
   if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
     throw new Error(`${name} must be a positive integer`);
+  }
+  if (max !== undefined && Number(raw) > max) {
+    throw new Error(`${name} must be at most ${max}`);
   }
   return Number(raw);
 }

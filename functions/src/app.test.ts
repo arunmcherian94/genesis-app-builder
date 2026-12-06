@@ -88,6 +88,20 @@ describe("loadConfig", () => {
       );
     }
   });
+
+  it("accepts a timeout at the 3600 s platform maximum", () => {
+    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "3600" }).timeoutSeconds).toBe(3600);
+    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "1" }).timeoutSeconds).toBe(1);
+  });
+
+  it("rejects a timeout above the 3600 s platform maximum", () => {
+    expect(() => loadConfig({ FUNCTION_TIMEOUT_SECONDS: "3601" })).toThrow(
+      "FUNCTION_TIMEOUT_SECONDS must be at most 3600",
+    );
+    expect(() => loadConfig({ FUNCTION_TIMEOUT_SECONDS: "86400" })).toThrow(
+      "FUNCTION_TIMEOUT_SECONDS must be at most 3600",
+    );
+  });
 });
 
 describe("api", () => {
