@@ -2,7 +2,7 @@
   "name": "genesis-functions",
   "private": true,
   "description": "Genesis API: one Express app served as a 2nd-gen Cloud Function",
-  "type": "commonjs",
+  "type": "module",
   "main": "lib/index.js",
   "engines": {
     "node": "22"
