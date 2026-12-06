@@ -1,0 +1,180 @@
+openapi: 3.1.0
+info:
+  title: Genesis API
+  version: "1"
+  description: |
+    The Genesis API is the single source of truth for every request and response.
+    Change this file first, regenerate the types (`npm --prefix functions run gen:types`),
+    then implement.
+
+    Errors are RFC 9457 Problem Details (`application/problem+json`). The `type` of a
+    problem is an identifier URI under `https://genesis-app-builder-989e5.web.app/problems/`
+    (`unauthenticated`, `not-found`, `method-not-allowed`, `validation-failed`,
+    `bad-request`, `internal`). The URIs are identifiers only; no page is served there.
+    Every problem carries a `requestId` that matches the `X-Request-Id` response header.
+servers:
+  - url: https://asia-south1-genesis-app-builder-989e5.cloudfunctions.net/api
+    description: Deployed Cloud Function
+  - url: http://127.0.0.1:5001/genesis-app-builder-989e5/asia-south1/api
+    description: Firebase emulator
+security:
+  - bearerAuth: []
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Health check
+      description: Public. Returns ok while the function is serving requests.
+      security: []
+      responses:
+        "200":
+          description: The service is up.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v1/me:
+    get:
+      operationId: getMe
+      summary: The signed-in caller
+      description: Returns the identity taken from the verified Firebase ID token.
+      responses:
+        "200":
+          description: The caller's identity.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/Internal"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: A Firebase Auth ID token.
+  headers:
+    XRequestId:
+      description: Server-generated request ID (UUID). Also in the `requestId` of any problem body.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+    Me:
+      type: object
+      additionalProperties: false
+      required: [uid, email]
+      properties:
+        uid:
+          type: string
+        email:
+          type:
+            - string
+            - "null"
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [path, message]
+      properties:
+        path:
+          type: string
+          description: Location of the offending value, for example `/name`.
+        message:
+          type: string
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details, plus `requestId` and optional `errors`.
+      required: [type, title, status, requestId]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        requestId:
+          type: string
+        errors:
+          type: array
+          description: Field-level problems, present on validation failures.
+          items:
+            $ref: "#/components/schemas/FieldError"
+  responses:
+    BadRequest:
+      description: The request could not be parsed (for example malformed JSON).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthenticated:
+      description: Missing, invalid or expired ID token.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: No such route or resource.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    MethodNotAllowed:
+      description: The path exists but not for this method.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ValidationFailed:
+      description: Valid JSON that breaks the schema. `errors[]` lists each field.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Internal:
+      description: Unexpected server error. The detail is generic; nothing internal is leaked.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
