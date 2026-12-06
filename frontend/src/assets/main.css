@@ -3,6 +3,10 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* shadcn-vue components use data-horizontal / data-vertical; Reka UI marks orientation with
+   data-orientation, so map the names (without this, Tabs lay out side by side). */
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
 
 @theme inline {
   --font-heading: var(--font-sans);
