@@ -2,6 +2,24 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
 
 import { log, type Logger } from "../lib/logger.js";
 
+/** Logged when neither Express nor the spec validator matched a route. */
+export const UNMATCHED_ROUTE = "(unmatched)";
+
+/**
+ * The route template, never the raw path (which can hold IDs, emails or
+ * whatever a scanner sends): the matched Express route, else the spec route
+ * the OpenAPI validator matched (set on 401/405/422 before any handler runs),
+ * else UNMATCHED_ROUTE.
+ */
+function routeOf(req: Request): string {
+  const matched: unknown = req.route?.path;
+  if (matched !== undefined) return `${req.baseUrl}${String(matched)}`;
+  // Set by express-openapi-validator; read loosely so this module does not
+  // depend on its type augmentation.
+  const specRoute: unknown = (req as { openapi?: { openApiRoute?: unknown } }).openapi?.openApiRoute;
+  return typeof specRoute === "string" && specRoute !== "" ? specRoute : UNMATCHED_ROUTE;
+}
+
 /**
  * Writes exactly one "request" line per request when the response finishes
  * (or the connection closes first). Severity: info for <400, warn for 4xx,
@@ -15,11 +33,9 @@ export function requestLog(logger: Logger = log): RequestHandler {
     const write = (): void => {
       if (done) return;
       done = true;
-      const matched: unknown = req.route?.path;
-      const route = matched !== undefined ? `${req.baseUrl}${String(matched)}` : req.path;
       const fields: Record<string, unknown> = {
         method: req.method,
-        route,
+        route: routeOf(req),
         status: res.statusCode,
         latencyMs: Number((process.hrtime.bigint() - start) / 1_000_000n),
       };

@@ -3,17 +3,22 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 
 import type { Logger } from "../lib/logger.js";
-import { requestLog } from "./requestLog.js";
+import { requestLog, UNMATCHED_ROUTE } from "./requestLog.js";
 
 type Line = { level: string; message: string; fields: Record<string, unknown> };
 
-function setup() {
+function capture() {
   const lines: Line[] = [];
   const fake: Logger = {
     info: (message, fields = {}) => lines.push({ level: "info", message, fields }),
     warn: (message, fields = {}) => lines.push({ level: "warn", message, fields }),
     error: (message, fields = {}) => lines.push({ level: "error", message, fields }),
   };
+  return { lines, fake };
+}
+
+function setup() {
+  const { lines, fake } = capture();
   const app = express();
   app.use(express.json());
   app.use((_req, res, next) => {
@@ -69,7 +74,26 @@ describe("requestLog", () => {
     await request(app).post("/boom").expect(500);
     await request(app).get("/nope").expect(404);
     expect(lines.map((l) => l.level)).toEqual(["error", "warn"]);
-    expect(lines[1]!.fields.route).toBe("/nope");
     expect("uid" in lines[1]!.fields).toBe(false);
+  });
+
+  it("logs a fixed marker, never the raw path, when no route matched", async () => {
+    const { app, lines } = setup();
+    await request(app).get("/users/jane@example.com/secret-id").expect(404);
+    expect(lines[0]!.fields.route).toBe(UNMATCHED_ROUTE);
+    expect(JSON.stringify(lines[0])).not.toContain("jane@example.com");
+  });
+
+  it("logs the spec route template when only the validator matched", async () => {
+    const { lines, fake } = capture();
+    const app = express();
+    app.use(requestLog(fake));
+    // Stands in for express-openapi-validator rejecting before any route.
+    app.use((req, res) => {
+      Object.assign(req, { openapi: { openApiRoute: "/v1/projects/:id" } });
+      res.status(401).end();
+    });
+    await request(app).get("/v1/projects/abc123").expect(401);
+    expect(lines[0]!.fields.route).toBe("/v1/projects/:id");
   });
 });

@@ -437,7 +437,11 @@ describe("request log", () => {
     const denied = await request(a).get("/v1/me");
     await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledTimes(1));
     const deniedFields = logger.warn.mock.calls[0]?.[1];
-    expect(deniedFields).toMatchObject({ requestId: denied.headers["x-request-id"], status: 401 });
+    expect(deniedFields).toMatchObject({
+      requestId: denied.headers["x-request-id"],
+      route: "/v1/me",
+      status: 401,
+    });
     expect(deniedFields).not.toHaveProperty("uid");
     expect(logger.info).toHaveBeenCalledTimes(1);
   });
