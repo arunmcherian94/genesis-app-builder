@@ -1,6 +1,6 @@
 # S3: HighLevel OAuth and connections
 
-**Status:** Draft. The user authorised building before approval (6 Dec), so it is built on the leans marked **provisional** below. Review them before merging. <!-- Draft → Approved (set by the user) → Done -->
+**Status:** Draft. Built on provisional leans (6 Dec); every decision below was reviewed with the user on 7 Dec. Waiting for the user to set Approved. <!-- Draft → Approved (set by the user) → Done -->
 **Branch:** `feat/oauth` (stacked on `feat/auth`; the PR targets `main` after PR #3 merges)
 
 ## Goal
@@ -9,8 +9,8 @@ A signed-in user clicks **Connect a sub-account**, picks a sub-account on HighLe
 ## Acceptance criteria
 Tests stay lean: HighLevel is always mocked (recorded responses, no live calls). The Firestore emulator is used only for the rules tests and the refresh concurrency test, because those test Firestore's own behaviour (rules, transactions).
 
-1. **Start:** `POST /v1/oauth/start` (signed in) returns `200 {authorizeUrl, browserBinding}`. The URL carries `response_type=code`, `client_id`, `redirect_uri`, the configured scopes (space-separated) and a signed `state`. It also records a one-time nonce. `browserBinding` is a one-time random value whose SHA-256 is inside the signed state (P11). A request with no token gets `401`. — test: `functions/src/oauth/oauth.test.ts` › "start returns the authorize URL" / "start needs a token"
-2. **State checks:** the callback rejects a `state` that has a bad signature, has expired, or has already been used (replay). In each case there is no token exchange, and the browser is redirected to `/dashboard?connectError=invalid_state`. A callback whose `__session` cookie is missing or doesn't match the state's binding is redirected with `connectError=browser_mismatch`, also without an exchange (P11). Any other error on the callback path, including a request the validator rejects, still ends as a redirect, never a JSON error page. — test: `functions/src/oauth/state.test.ts` (sign / verify / expiry / tamper) · `oauth.test.ts` › "callback rejects forged state" / "expired state" / "replayed state" / browser binding tests
+1. **Start:** `POST /v1/oauth/start` (signed in) returns `200 {authorizeUrl, browserBinding}`. The URL carries `response_type=code`, `client_id`, `redirect_uri`, the configured scopes (space-separated) and a random single-use `state`. Only the state's SHA-256 is stored (`oauthStates/{hash}`, with uid and expiry). `browserBinding` is the same value, which the web app puts in the `__session` cookie (P2). A request with no token gets `401`. — test: `functions/src/oauth/oauth.test.ts` › "start returns the authorize URL" / "start needs a token"
+2. **State checks:** the callback rejects a `state` it never issued, one that has expired, or one already used (replay). In each case there is no token exchange, and the browser is redirected to `/dashboard?connectError=invalid_state`. A callback whose `__session` cookie is missing or not exactly equal to `state` is redirected with `connectError=browser_mismatch`, also without an exchange, and the state stays unused (P2). Any other error on the callback path, including a request the validator rejects, still ends as a redirect, never a JSON error page. — test: `functions/src/oauth/state.test.ts` · `oauth.test.ts` › forged / expired / replayed state and browser binding tests · `repo.test.ts` (emulator: consumed once, concurrent consumes)
 3. **Callback:** with a valid `state` and `code`, the server:
    - exchanges the code (mocked HighLevel);
    - fetches the sub-account name;
@@ -40,7 +40,7 @@ Tests stay lean: HighLevel is always mocked (recorded responses, no live calls).
 7. **No secrets in logs:** the log lines from start, callback and refresh never contain an access token, refresh token, code, `state` or client secret. — test: `oauth.test.ts` › "logs carry no tokens" · `refresh.test.ts` › "logs carry no tokens"
 8. **Live (user, after the secrets are set):**
    - connect the sandbox sub-account on the deployed URL → it appears as `connected` with its name;
-   - record what HighLevel's token response contains (user type, `locationId`, `expires_in`, scopes) and whether the provisional settings P3, P4 and P5 are right (D22 follow-up, `.notes/highlevel-dx-notes.md`).
+   - record what HighLevel's token response contains (user type, `locationId`, `expires_in`, scopes) and whether P3–P5 work as the docs say; the token endpoint's error body (undocumented); and whether connecting the same sub-account from a second Genesis account invalidates the first account's tokens (undocumented) (D22 follow-up, `.notes/highlevel-dx-notes.md`).
 
    — check: hand steps 4–7
 
@@ -57,9 +57,8 @@ Tests stay lean: HighLevel is always mocked (recorded responses, no live calls).
 - **Secrets** (Secret Manager is free at this volume, but it's billable in principle, so it's the user's call):
   - `firebase functions:secrets:set HL_CLIENT_ID`
   - `firebase functions:secrets:set HL_CLIENT_SECRET`
-  - `firebase functions:secrets:set STATE_SIGNING_SECRET`: any random 32+ byte value, e.g. `openssl rand -base64 48`.
 
-  For the emulator, put the same three in `functions/.secret.local`. The function can't deploy until the deployed secrets exist.
+  For the emulator, put the same two in `functions/.secret.local`. The function can't deploy until the deployed secrets exist.
 - For a local connect: AirPlay Receiver off (port 5000), and `http://localhost:5000/v1/oauth/callback` registered on the HighLevel app (done, D29).
 
 ## Data shapes
@@ -70,7 +69,7 @@ hlConnections/{uid}_{locationId}   server only
   refreshLockUntil (Timestamp | null), refreshLockId (string | null)
 users/{uid}/locations/{locationId}  owner reads, server writes
   locationName (string | null), status: connected | needs_reconnect, connectedAt, updatedAt, schemaVersion: 1
-oauthStates/{nonce}                 server only
+oauthStates/{sha256(state)}         server only
   uid, expiresAt, usedAt (Timestamp | null)
 ```
 
@@ -78,29 +77,34 @@ oauthStates/{nonce}                 server only
 - Using the tokens. The gateway (S5) is the first caller of `getAccessToken`.
 - Disconnect, a dedicated Reconnect button, and uninstall webhooks (D22: deferred).
 - App-level token encryption: Firestore already encrypts at rest, and envelope encryption with Cloud KMS is noted as an improvement.
-- A Firestore TTL policy to clean up used or expired `oauthStates` documents (tiny; deferred).
+- A Firestore TTL policy on `oauthStates.expiresAt` to clean up used or expired states (a console setting, no code).
+- Envelope encryption of tokens with Cloud KMS (README improvement).
 - PKCE: HighLevel's install flow doesn't support it (their docs).
 - A rate limit on `POST /v1/oauth/start` (the S5 token bucket can cover it); each call writes one small document.
 - **Known platform limit:** Cloud Functions' own request logs record the full callback URL, including the one-time `code` and `state`. Our logs never do (AC7). Both are single-use and the code expires in 5 minutes; the binding cookie means a leaked pair can't be finished from another browser.
 
-## Provisional decisions (my leans; to review)
-- **P1. The callback answers with redirects, not problem+json.** It is a browser navigation from HighLevel, so every outcome is a `302` to `/dashboard?connected=…` or `?connectError=<kind>`. Kinds: `invalid_state`, `browser_mismatch`, `denied`, `company_token`, `limit_reached`, `exchange_failed`. The detail is logged with the `requestId`.
-- **P2. One-time state:** a signed `state` (HMAC-SHA256 over `{uid, nonce, exp}`; `STATE_SIGNING_SECRET`; lifetime `OAUTH_STATE_TTL_SECONDS`, default 600) plus a server-only `oauthStates/{nonce}` document that the callback consumes in a transaction, so a replayed state fails. The signature alone can't stop a replay.
-- **P3. The authorize URL is built from configuration:**
-  - `HL_AUTHORIZE_URL` (default `https://marketplace.gohighlevel.com/oauth/chooselocation`), plus `response_type`, `client_id`, `redirect_uri`, `scope` (`HL_SCOPES`, space-separated, defaulting to D29's 11 scopes) and `state`.
-  - HighLevel's docs say to copy the app's "Installation URL" without listing its parameters, so this is **to verify on the live connect**.
-- **P4. Token endpoint:** `POST https://services.leadconnectorhq.com/oauth/token`, form-urlencoded, with `user_type=Location` (`HL_TOKEN_URL`). The docs' reference page says form-urlencoded and its guide shows JSON; we use form and verify live.
-- **P5. Sub-account name:** `GET /locations/{locationId}` with the `Version` header from `HL_LOCATIONS_API_VERSION` (default `2021-07-28`; the docs page lists `v3`; to verify live). If the name lookup fails, the connection is still stored with `locationName: null` and the UI shows the ID.
+## Decisions (provisional leans, reviewed with the user on 7 Dec)
+- **P1. The callback answers with redirects, not problem+json.** It is a browser navigation from HighLevel, so every outcome is a `302` to `/dashboard?connected=…` or `?connectError=<kind>`. Kinds: `invalid_state`, `browser_mismatch`, `denied`, `company_token`, `limit_reached`, `exchange_failed`. The detail is logged with the `requestId`. Errors raised before the handler (for example, a validator rejection) also end as `invalid_state` redirects.
+- **P2. `state` follows HighLevel's docs: a random single-use value, stored and compared exactly** (changed on review; it replaces the HMAC-signed state and `STATE_SIGNING_SECRET`).
+  - `/start` creates 256 random bits and stores `oauthStates/{sha256(state)}` with uid and expiry (`OAUTH_STATE_TTL_SECONDS`, default 600). It returns the value as `browserBinding`, and the web app puts it in a `__session` cookie (Path `/v1/oauth/callback`, SameSite=Lax, Secure, `VITE_OAUTH_BINDING_MAX_AGE_SECONDS`).
+  - The callback requires query `state` === cookie (constant-time compare), then consumes the document in a transaction (exists, unused, unexpired) and takes the uid from it.
+  - The cookie binds the flow to the browser that started it. That fixes login CSRF (RFC 6749 §10.12): an attacker can't get a victim's sub-account bound to the attacker's Genesis account by sending them the attacker's link. A cookie is needed because there is no server session: Firebase sends the ID token as a header, and a redirect from HighLevel doesn't carry it. `__session` because Firebase Hosting forwards only that cookie to functions. This is the pattern Passport and NextAuth use.
+  - Considered: a callback handled by the web app, which POSTs the code with the bearer token. Rejected: it needs different redirect URLs on the HighLevel app and reverses D29.
+- **P3. Authorize URL:** per the docs, the app's **Installation URL** (from the HighLevel app's Auth settings) with `state` appended. *Pending: the switch from the current built URL (`HL_AUTHORIZE_URL` + `HL_SCOPES`) waits on the user's OK.*
+- **P4. Token endpoint:** `POST https://services.leadconnectorhq.com/oauth/token`, form-urlencoded (the reference page), with `user_type=Location` and the `Version` header (`HL_API_VERSION`, default `v3`, the reference page).
+- **P5. Sub-account name:** `GET /locations/{locationId}` with `Version: v3` (`HL_API_VERSION`), field `location.name`. If the lookup fails, the connection is still stored with `locationName: null`, and the UI shows the ID.
 - **P6. Company-level tokens are rejected.** The app also allows agency installs (D29), but a project needs a sub-account token (D22).
-- **P7. Refresh:**
+- **P7. Refresh, single-flight per connection** (kept on review: two parallel preview calls with an expired token would otherwise spend the single-use refresh token twice).
   - Valid means `expiresAt − HL_TOKEN_REFRESH_SKEW_SECONDS` (default 300) is still in the future.
-  - The lock is claimed in a transaction (`refreshLockUntil = now + HL_REFRESH_LOCK_SECONDS`, default 30, and a random `refreshLockId`). The HighLevel call happens outside the transaction; the result is written in a second transaction only if the lock ID still matches.
-  - A caller that finds the lock held re-reads after a short backoff, up to the lock lifetime, then gets a `503` hl-upstream-error.
-  - Never retried automatically: a refresh is a write on HighLevel's side and the refresh token is single-use.
-- **P8. The Firestore emulator for the refresh concurrency test**, not a fake, because the transaction is the thing under test (the rules tests need the emulator anyway).
-- **P9. The redirect target after the callback** comes from `APP_BASE_URL` (default `https://genesis-app-builder-989e5.web.app`; for dev, `http://localhost:5173` in `functions/.env.local`).
-- **P10. The callback path allows unknown query parameters** (`x-eov-allow-unknown-query-parameters`), because HighLevel may add its own.
-- **P11. Browser binding (added after review; fixes login CSRF, RFC 6749 §10.12).** Without it, an attacker could send a victim the attacker's own authorize link, and the victim's sub-account would be connected to the attacker's Genesis account. `/start` returns a one-time `browserBinding`; the web app stores it in a `__session` cookie (Path `/v1/oauth/callback`, SameSite=Lax, Secure, `VITE_OAUTH_BINDING_MAX_AGE_SECONDS`, default 600) before going to HighLevel. The callback runs on our Hosting domain (D29), so the cookie arrives, and it must hash to the value inside the signed state. A cookie was chosen over a second "complete" step: one round trip. `__session` because Firebase Hosting forwards only that cookie to functions.
+  - The lock is claimed in a transaction (`refreshLockUntil = now + HL_REFRESH_LOCK_SECONDS`, default 30, plus a random `refreshLockId`). The HighLevel call happens outside the transaction, and the result is written only if the lock ID still matches. The lock must outlast twice `HL_REQUEST_TIMEOUT_MS`, which is checked at startup.
+  - A caller that finds the lock held waits with jittered backoff and re-reads, up to the lock lifetime, then gets a `503`.
+  - Never retried automatically. A 400/401 with `invalid_client`/`unauthorized_client` is our configuration (logged, status kept); any other 400/401 → `needs_reconnect`; 5xx or a network error → status kept.
+  - Considered: no lock, recovering on `invalid_grant` by re-reading. Rejected: the re-read can happen before the winner's write, and HighLevel doesn't document what happens on two concurrent refreshes.
+  - Timing: the access token lasts about 24 h and the refresh token up to a year (single-use), so a refresh happens on the first HighLevel call after expiry (the gateway, S5), not at install.
+- **P8. The Firestore emulator only for transaction and rules tests** (refresh concurrency, state consumption, connection cap). Everything else is mocked.
+- **P9. The redirect target after the callback** comes from `APP_BASE_URL` (default `https://genesis-app-builder-989e5.web.app`; for dev, `http://localhost:5173` in `functions/.env.local`). HighLevel's docs don't cover this. It is never taken from the request (no open redirect).
+- **P10. The callback path allows unknown query parameters** (`x-eov-allow-unknown-query-parameters`), because HighLevel may add its own. Every other path stays strict.
+- **Same sub-account on two Genesis accounts:** allowed (connections are per user). The docs don't say whether earlier tokens are invalidated, so this is checked live (AC8).
 
 ## Notes
 - Relies on D2 (tokens server-only), D15a (spec first), D15c (problems), D20 (data model, rules), D22 (several sub-accounts, cap 10, connect = reconnect, single-flight per connection), D29 (app, scopes, callback rewrite), D34.
