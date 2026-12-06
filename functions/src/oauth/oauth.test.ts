@@ -1,0 +1,383 @@
+// API chain tests for the OAuth connect flow: supertest on the real app with
+// a mock ID-token verifier, fake secrets, recorded HighLevel responses and an
+// in-memory repo (no emulator, no live calls).
+import request from "supertest";
+import { describe, expect, it, vi } from "vitest";
+
+import { createApp } from "../app.js";
+import { loadConfig } from "../config.js";
+import type { FetchFn } from "../highlevel/oauthClient.js";
+import type { Logger } from "../lib/logger.js";
+import type { ConnectionInput, OAuthRepo, SaveResult } from "./repo.js";
+import type { OAuthSecrets } from "./service.js";
+import { newNonce, signState } from "./state.js";
+
+const ID_TOKEN = "firebase-id-token";
+const UID = "user-1";
+const NOW = 1_800_000_000_000;
+const APP = "https://app.test";
+const SECRETS: OAuthSecrets = {
+  clientId: "client-id-123",
+  clientSecret: "client-secret-SHOULD-NOT-LEAK",
+  stateSigningSecret: "state-secret-SHOULD-NOT-LEAK-0123456789",
+};
+const CODE = "auth-code-SHOULD-NOT-LEAK";
+const ACCESS = "access-token-SHOULD-NOT-LEAK";
+const REFRESH = "refresh-token-SHOULD-NOT-LEAK";
+
+/** HighLevel's token response for a sub-account install (recorded shape). */
+const tokenBody = (over: Record<string, unknown> = {}) => ({
+  access_token: ACCESS,
+  token_type: "Bearer",
+  expires_in: 86399,
+  refresh_token: REFRESH,
+  scope: "contacts.readonly calendars.readonly",
+  userType: "Location",
+  locationId: "loc-1",
+  companyId: "co-1",
+  ...over,
+});
+
+interface StoredState {
+  uid: string;
+  expiresAtMs: number;
+  usedAtMs: number | null;
+}
+interface StoredConnection extends ConnectionInput {
+  connectedAtMs: number;
+  status: string;
+}
+
+/** In-memory repo with the same rules as the Firestore one. */
+function memoryRepo() {
+  const states = new Map<string, StoredState>();
+  const connections = new Map<string, StoredConnection>();
+  const repo: OAuthRepo = {
+    async createState(nonce, uid, expiresAtMs) {
+      states.set(nonce, { uid, expiresAtMs, usedAtMs: null });
+    },
+    async consumeState(nonce, uid, nowMs) {
+      const s = states.get(nonce);
+      if (!s || s.uid !== uid || s.usedAtMs !== null || s.expiresAtMs <= nowMs) return false;
+      s.usedAtMs = nowMs;
+      return true;
+    },
+    async saveConnection(input, max, nowMs): Promise<SaveResult> {
+      const key = `${input.uid}_${input.locationId}`;
+      const mine = [...connections.values()].filter((c) => c.uid === input.uid);
+      const previous = connections.get(key);
+      if (!previous && mine.length >= max) return "limit_reached";
+      connections.set(key, {
+        ...input,
+        status: "connected",
+        connectedAtMs: previous?.connectedAtMs ?? nowMs,
+      });
+      return "saved";
+    },
+  };
+  return { repo, states, connections };
+}
+
+/** Routes the token endpoint and the location lookup to canned responses. */
+function hlFetch(token: { status: number; body: unknown }, name = "Genesis Test Location") {
+  return vi.fn<FetchFn>(async (input) => {
+    const url = String(input);
+    if (url.endsWith("/oauth/token")) {
+      return new Response(JSON.stringify(token.body), { status: token.status });
+    }
+    return new Response(JSON.stringify({ location: { name } }), { status: 200 });
+  });
+}
+
+function captureLogger() {
+  const lines: string[] = [];
+  const push = (level: string) => (message: string, fields?: Record<string, unknown>) => {
+    lines.push(`${level} ${message} ${JSON.stringify(fields ?? {})}`);
+  };
+  const logger: Logger = { info: push("info"), warn: push("warn"), error: push("error") };
+  return { logger, lines };
+}
+
+function setup(opts: { fetch?: FetchFn; env?: Record<string, string> } = {}) {
+  const mem = memoryRepo();
+  const { logger, lines } = captureLogger();
+  const fetch = opts.fetch ?? hlFetch({ status: 200, body: tokenBody() });
+  const app = createApp(loadConfig({ APP_BASE_URL: APP, ...opts.env }), {
+    verifyIdToken: async (token) => {
+      if (token === ID_TOKEN) return { uid: UID };
+      throw new Error("bad token");
+    },
+    logger,
+    oauth: { repo: mem.repo, secrets: () => SECRETS, fetch, now: () => NOW },
+  });
+  return { app, fetch, lines, ...mem };
+}
+
+async function start(app: ReturnType<typeof setup>["app"]): Promise<URL> {
+  const res = await request(app).post("/v1/oauth/start").set("Authorization", `Bearer ${ID_TOKEN}`);
+  expect(res.status).toBe(200);
+  return new URL(res.body.authorizeUrl as string);
+}
+
+async function callback(app: ReturnType<typeof setup>["app"], query: Record<string, string>) {
+  const res = await request(app).get(`/v1/oauth/callback?${new URLSearchParams(query).toString()}`);
+  expect(res.status).toBe(302);
+  const location = new URL(res.headers.location as string);
+  expect(`${location.origin}${location.pathname}`).toBe(`${APP}/dashboard`);
+  return Object.fromEntries(location.searchParams);
+}
+
+/** Starts, then calls back with the issued state and a code. */
+async function connect(s: ReturnType<typeof setup>) {
+  const url = await start(s.app);
+  return callback(s.app, { code: CODE, state: url.searchParams.get("state") ?? "" });
+}
+
+const tokenCalls = (fetch: FetchFn) =>
+  vi.mocked(fetch).mock.calls.filter(([u]) => String(u).endsWith("/oauth/token")).length;
+
+describe("POST /v1/oauth/start", () => {
+  it("start returns the authorize URL", async () => {
+    const s = setup();
+    const url = await start(s.app);
+    expect(`${url.origin}${url.pathname}`).toBe("https://marketplace.gohighlevel.com/oauth/chooselocation");
+    const q = url.searchParams;
+    expect(q.get("response_type")).toBe("code");
+    expect(q.get("client_id")).toBe(SECRETS.clientId);
+    expect(q.get("redirect_uri")).toBe("https://genesis-app-builder-989e5.web.app/v1/oauth/callback");
+    expect(q.get("scope")?.split(" ")).toContain("contacts.readonly");
+    expect(q.get("scope")?.split(" ")).toHaveLength(11);
+    expect(q.get("state")).toMatch(/^[\w-]+\.[\w-]+$/);
+
+    // One nonce recorded for this user, expiring after the configured TTL.
+    expect([...s.states.values()]).toEqual([{ uid: UID, expiresAtMs: NOW + 600_000, usedAtMs: null }]);
+  });
+
+  it("start needs a token", async () => {
+    const s = setup();
+    const res = await request(s.app).post("/v1/oauth/start");
+    expect(res.status).toBe(401);
+    expect(res.headers["content-type"]).toMatch(/^application\/problem\+json/);
+    expect(s.states.size).toBe(0);
+  });
+
+  it("start fails closed when the signing secret is missing", async () => {
+    const mem = memoryRepo();
+    const app = createApp(loadConfig({}), {
+      verifyIdToken: async () => ({ uid: UID }),
+      logger: captureLogger().logger,
+      oauth: { repo: mem.repo, secrets: () => ({ ...SECRETS, stateSigningSecret: "" }) },
+    });
+    const res = await request(app).post("/v1/oauth/start").set("Authorization", `Bearer ${ID_TOKEN}`);
+    expect(res.status).toBe(500);
+    expect(mem.states.size).toBe(0);
+  });
+});
+
+describe("GET /v1/oauth/callback", () => {
+  it("callback stores the connection", async () => {
+    const s = setup();
+    expect(await connect(s)).toEqual({ connected: "loc-1" });
+    expect(s.connections.get(`${UID}_loc-1`)).toEqual({
+      uid: UID,
+      locationId: "loc-1",
+      companyId: "co-1",
+      accessToken: ACCESS,
+      refreshToken: REFRESH,
+      expiresAtMs: NOW + 86399 * 1000,
+      scopes: ["contacts.readonly", "calendars.readonly"],
+      locationName: "Genesis Test Location",
+      status: "connected",
+      connectedAtMs: NOW,
+    });
+    expect(tokenCalls(s.fetch)).toBe(1);
+  });
+
+  it("stores a null name when the lookup fails", async () => {
+    const fetch = vi.fn<FetchFn>(async (input) =>
+      String(input).endsWith("/oauth/token")
+        ? new Response(JSON.stringify(tokenBody()), { status: 200 })
+        : new Response("{}", { status: 500 }),
+    );
+    const s = setup({ fetch });
+    expect(await connect(s)).toEqual({ connected: "loc-1" });
+    expect(s.connections.get(`${UID}_loc-1`)?.locationName).toBeNull();
+  });
+
+  it("reconnect replaces tokens", async () => {
+    const s = setup();
+    await connect(s);
+    vi.mocked(s.fetch).mockImplementation(async (input) =>
+      String(input).endsWith("/oauth/token")
+        ? new Response(JSON.stringify(tokenBody({ access_token: "at-2", refresh_token: "rt-2" })))
+        : new Response(JSON.stringify({ location: { name: "Renamed" } })),
+    );
+    expect(await connect(s)).toEqual({ connected: "loc-1" });
+    expect(s.connections.size).toBe(1);
+    expect(s.connections.get(`${UID}_loc-1`)).toMatchObject({
+      accessToken: "at-2",
+      refreshToken: "rt-2",
+      locationName: "Renamed",
+      status: "connected",
+    });
+  });
+
+  it("callback rejects forged state", async () => {
+    const s = setup();
+    const url = await start(s.app);
+    const issued = url.searchParams.get("state") ?? "";
+    const nonce = [...s.states.keys()][0] ?? "";
+    for (const state of [
+      // Signed with another secret, for a real nonce.
+      signState({ uid: UID, nonce, exp: NOW / 1000 + 600 }, "attacker-secret-0123456789abcdef0123"),
+      // Our signature over a different payload.
+      `${Buffer.from(JSON.stringify({ uid: "attacker", nonce, exp: 9e9 })).toString("base64url")}.${issued.split(".")[1]}`,
+      "garbage",
+    ]) {
+      expect(await callback(s.app, { code: CODE, state })).toEqual({ connectError: "invalid_state" });
+    }
+    expect(await callback(s.app, { code: CODE })).toEqual({ connectError: "invalid_state" });
+    expect(tokenCalls(s.fetch)).toBe(0);
+    expect(s.connections.size).toBe(0);
+  });
+
+  it("expired state", async () => {
+    const s = setup();
+    const nonce = newNonce();
+    await s.repo.createState(nonce, UID, NOW - 1000);
+    const state = signState({ uid: UID, nonce, exp: NOW / 1000 - 1 }, SECRETS.stateSigningSecret);
+    expect(await callback(s.app, { code: CODE, state })).toEqual({ connectError: "invalid_state" });
+
+    // Signature still in date but the stored nonce expired: also rejected.
+    const nonce2 = newNonce();
+    await s.repo.createState(nonce2, UID, NOW);
+    const state2 = signState({ uid: UID, nonce: nonce2, exp: NOW / 1000 + 60 }, SECRETS.stateSigningSecret);
+    expect(await callback(s.app, { code: CODE, state: state2 })).toEqual({ connectError: "invalid_state" });
+    expect(tokenCalls(s.fetch)).toBe(0);
+  });
+
+  it("replayed state", async () => {
+    const s = setup();
+    const url = await start(s.app);
+    const state = url.searchParams.get("state") ?? "";
+    expect(await callback(s.app, { code: CODE, state })).toEqual({ connected: "loc-1" });
+    expect(await callback(s.app, { code: CODE, state })).toEqual({ connectError: "invalid_state" });
+    expect(tokenCalls(s.fetch)).toBe(1);
+
+    // A validly signed state whose nonce was never issued (or belongs to someone else).
+    const otherUser = newNonce();
+    await s.repo.createState(otherUser, "user-2", NOW + 60_000);
+    for (const nonce of [newNonce(), otherUser]) {
+      const forged = signState({ uid: UID, nonce, exp: NOW / 1000 + 60 }, SECRETS.stateSigningSecret);
+      expect(await callback(s.app, { code: CODE, state: forged })).toEqual({ connectError: "invalid_state" });
+    }
+    expect(tokenCalls(s.fetch)).toBe(1);
+  });
+
+  it("company token rejected", async () => {
+    for (const body of [
+      tokenBody({ userType: "Company", locationId: undefined }),
+      tokenBody({ userType: "Company" }),
+      tokenBody({ locationId: undefined }),
+    ]) {
+      const s = setup({ fetch: hlFetch({ status: 200, body }) });
+      expect(await connect(s)).toEqual({ connectError: "company_token" });
+      expect(s.connections.size).toBe(0);
+    }
+  });
+
+  it("connection cap", async () => {
+    const s = setup({ env: { HL_MAX_CONNECTIONS_PER_USER: "2" } });
+    let n = 0;
+    vi.mocked(s.fetch).mockImplementation(async (input) =>
+      String(input).endsWith("/oauth/token")
+        ? new Response(JSON.stringify(tokenBody({ locationId: `loc-${++n}` })))
+        : new Response(JSON.stringify({ location: { name: "x" } })),
+    );
+    expect(await connect(s)).toEqual({ connected: "loc-1" });
+    expect(await connect(s)).toEqual({ connected: "loc-2" });
+    expect(await connect(s)).toEqual({ connectError: "limit_reached" });
+    expect(s.connections.size).toBe(2);
+
+    // Reconnecting an existing sub-account at the cap is still allowed.
+    n = 0;
+    expect(await connect(s)).toEqual({ connected: "loc-1" });
+    expect(s.connections.size).toBe(2);
+  });
+
+  it("denied or missing code", async () => {
+    const s = setup();
+    const url = await start(s.app);
+    const state = url.searchParams.get("state") ?? "";
+    expect(await callback(s.app, { error: "access_denied", state })).toEqual({ connectError: "denied" });
+    expect(await callback(s.app, { error: "access_denied", code: CODE, state })).toEqual({
+      connectError: "denied",
+    });
+    expect(await callback(s.app, { state })).toEqual({ connectError: "denied" });
+    expect(await callback(s.app, {})).toEqual({ connectError: "denied" });
+    expect(tokenCalls(s.fetch)).toBe(0);
+    expect(s.connections.size).toBe(0);
+  });
+
+  it("allows HighLevel's extra query parameters", async () => {
+    const s = setup();
+    const url = await start(s.app);
+    const state = url.searchParams.get("state") ?? "";
+    expect(await callback(s.app, { code: CODE, state, locationId: "x", extra: "1" })).toEqual({
+      connected: "loc-1",
+    });
+  });
+
+  it("exchange failure", async () => {
+    for (const token of [
+      { status: 400, body: { error: "invalid_grant" } },
+      { status: 401, body: {} },
+      { status: 503, body: {} },
+      { status: 200, body: { nope: true } },
+      { status: 200, body: tokenBody({ locationId: "../../evil" }) },
+    ]) {
+      const s = setup({ fetch: hlFetch(token) });
+      expect(await connect(s), JSON.stringify(token)).toEqual({ connectError: "exchange_failed" });
+      expect(s.connections.size).toBe(0);
+      expect(tokenCalls(s.fetch)).toBe(1); // never retried
+    }
+  });
+
+  it("an unexpected error still redirects", async () => {
+    const s = setup();
+    s.repo.saveConnection = async () => {
+      throw new Error("firestore unavailable");
+    };
+    expect(await connect(s)).toEqual({ connectError: "exchange_failed" });
+    expect(s.lines.some((l) => l.startsWith("error oauth"))).toBe(true);
+  });
+});
+
+describe("logging", () => {
+  it("logs carry no tokens", async () => {
+    const s = setup();
+    const url = await start(s.app);
+    const state = url.searchParams.get("state") ?? "";
+    await callback(s.app, { code: CODE, state });
+    await callback(s.app, { code: CODE, state }); // replay -> invalid_state
+    const failing = setup({ fetch: hlFetch({ status: 400, body: { access_token: ACCESS } }) });
+    await connect(failing);
+
+    const nonce = [...s.states.keys()][0] ?? "";
+    const all = [...s.lines, ...failing.lines].join("\n");
+    expect(all).toMatch(/oauth/);
+    expect(all).toContain(`"outcome":"connected"`);
+    for (const secret of [
+      ID_TOKEN,
+      CODE,
+      ACCESS,
+      REFRESH,
+      state,
+      nonce,
+      SECRETS.clientSecret,
+      SECRETS.stateSigningSecret,
+    ]) {
+      expect(all).not.toContain(secret);
+    }
+  });
+});
