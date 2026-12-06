@@ -44,6 +44,7 @@ import { FieldValue, Timestamp, type DocumentSnapshot, type Firestore } from "fi
 
 import type { TokenSet } from "../highlevel/oauthClient.js";
 import { log, type Logger } from "../lib/logger.js";
+import { connectionId } from "./repo.js";
 
 export type { TokenSet };
 
@@ -116,10 +117,6 @@ type ClaimResult =
   | { type: "claimed"; lockId: string; refreshToken: string }
   | { type: "wait" };
 
-export function connectionDocId(uid: string, locationId: string): string {
-  return `${uid}_${locationId}`;
-}
-
 function errorKind(err: unknown): string | undefined {
   if (typeof err === "object" && err !== null && "kind" in err) {
     const kind = (err as { kind: unknown }).kind;
@@ -154,7 +151,7 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
   }
 
   async function claim(uid: string, locationId: string): Promise<ClaimResult> {
-    const ref = db.collection("hlConnections").doc(connectionDocId(uid, locationId));
+    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
 
     // Plain read first: the common case (valid token) and waiting (lock held)
     // need no transaction, which keeps waiters from contending with the
@@ -180,7 +177,7 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
 
   /** Writes a successful refresh. Returns false if the stored token moved on (not written). */
   async function saveRefreshed(uid: string, locationId: string, lockId: string, spent: string, fresh: TokenSet): Promise<boolean> {
-    const ref = db.collection("hlConnections").doc(connectionDocId(uid, locationId));
+    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) return false;
@@ -201,7 +198,7 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
 
   /** Marks both documents needs_reconnect. Returns false if the token was rotated by someone else. */
   async function markReconnect(uid: string, locationId: string, lockId: string, spent: string): Promise<boolean> {
-    const ref = db.collection("hlConnections").doc(connectionDocId(uid, locationId));
+    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
     const locRef = db.collection("users").doc(uid).collection("locations").doc(locationId);
     return db.runTransaction(async (tx) => {
       const [snap, locSnap] = await Promise.all([tx.get(ref), tx.get(locRef)]);
@@ -221,7 +218,7 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
   }
 
   async function releaseLock(uid: string, locationId: string, lockId: string): Promise<void> {
-    const ref = db.collection("hlConnections").doc(connectionDocId(uid, locationId));
+    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (snap.exists && (snap.data() as ConnectionDoc).refreshLockId === lockId) {
