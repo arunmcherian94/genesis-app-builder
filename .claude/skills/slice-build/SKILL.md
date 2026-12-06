@@ -31,6 +31,7 @@ Show the table and **stop. Wait for the user's OK** (they may change models, spl
 For each group, in order:
 - Spawn one `implementer` subagent per task with the task's model. Give it the task row, the spec path and its branch.
 - **Parallel tasks run in their own git worktree** (isolation: worktree); a single task runs on the slice branch.
+- **Worktrees can start from `main`, not the slice branch.** Tell each parallel implementer to first run `git reset --hard <slice-branch>` (its worktree has no commits yet) and to confirm `git rev-parse HEAD` matches the slice branch before starting. When cherry-picking, check each worktree's base with `git merge-base`.
 - When a group finishes, bring each worktree's commits onto the slice branch **in task order** (cherry-pick; these commits haven't been pushed or reviewed yet, so this rewrites nothing the user has seen). If commits conflict, stop and report.
 - **Push after each task lands** so the user can review commit by commit while the next task runs.
 - If an implementer reports it's blocked or needs a design decision, stop and ask the user.
