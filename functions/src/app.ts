@@ -8,6 +8,7 @@ import express, { Router, type Express, type Request, type Response } from "expr
 import type { Config } from "./config.js";
 import type { components } from "./generated/api.js";
 import { log, type Logger } from "./lib/logger.js";
+import { meRoutes } from "./me/routes.js";
 import type { VerifyIdToken } from "./middleware/auth.js";
 import { errorMapper, notFound } from "./middleware/errors.js";
 import { REQUEST_ID_HEADER, requestId } from "./middleware/requestId.js";
@@ -63,6 +64,7 @@ export function mountApiRoutes(router: Router): void {
   router.get("/v1/health", (_req: Request, res: Response<Health>) => {
     res.status(200).json({ status: "ok" });
   });
+  router.use(meRoutes());
 }
 
 /**

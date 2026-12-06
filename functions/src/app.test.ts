@@ -161,6 +161,76 @@ describe("api", () => {
   });
 });
 
+describe("auth", () => {
+  it("401 without token", async () => {
+    const verify = fakeVerifier();
+    const res = await request(makeApp({ verifyIdToken: verify })).get("/v1/me");
+    expectProblem(res, 401, "unauthenticated");
+    expect(res.body.instance).toBe("/v1/me");
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("401 with invalid token", async () => {
+    const verify = fakeVerifier();
+    const a = makeApp({ verifyIdToken: verify });
+    const expired = await request(a).get("/v1/me").set("Authorization", "Bearer expired-token");
+    expectProblem(expired, 401, "unauthenticated");
+    expect(verify).toHaveBeenCalledWith("expired-token");
+    // Neither the token nor the verifier's message is echoed.
+    expect(expired.text).not.toContain("expired-token");
+    expect(expired.text).not.toContain("has expired");
+
+    // Malformed headers never reach the verifier.
+    verify.mockClear();
+    for (const header of [
+      "Basic dXNlcjpwYXNz",
+      "Bearer",
+      "Bearer ",
+      `Bearer ${GOOD_TOKEN} extra`,
+      GOOD_TOKEN,
+    ]) {
+      const res = await request(a).get("/v1/me").set("Authorization", header);
+      expectProblem(res, 401, "unauthenticated");
+    }
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("accepts a lower-case bearer scheme", async () => {
+    const res = await request(app).get("/v1/me").set("Authorization", `bearer ${GOOD_TOKEN}`);
+    expect(res.status).toBe(200);
+  });
+
+  it("401 when the verifier returns no uid", async () => {
+    const verify = vi.fn(async (): Promise<VerifiedUser> => ({ uid: "" }));
+    const res = await request(makeApp({ verifyIdToken: verify }))
+      .get("/v1/me")
+      .set("Authorization", `Bearer ${GOOD_TOKEN}`);
+    expectProblem(res, 401, "unauthenticated");
+  });
+
+  it("health stays public", async () => {
+    const verify = fakeVerifier();
+    const res = await request(makeApp({ verifyIdToken: verify })).get("/v1/health");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "ok" });
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("me returns the caller", async () => {
+    const res = await request(app).get("/v1/me").set("Authorization", `Bearer ${GOOD_TOKEN}`);
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/^application\/json/);
+    expect(res.body).toEqual({ uid: "user-1", email: "jane@example.com" });
+  });
+
+  it("me returns a null email when the token has none", async () => {
+    const res = await request(makeApp({ verifyIdToken: fakeVerifier({ uid: "user-2" }) }))
+      .get("/v1/me")
+      .set("Authorization", `Bearer ${GOOD_TOKEN}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ uid: "user-2", email: null });
+  });
+});
 
 describe("routing and errors", () => {
   it("404 unknown route", async () => {
@@ -249,5 +319,43 @@ describe("routing and errors", () => {
     expectProblem(res, 500, "internal");
     expect(res.text).not.toContain("leak");
     expect(logger.error).toHaveBeenCalledWith("unhandled error", expect.anything());
+  });
+});
+
+describe("request log", () => {
+  it("one log line per request, no body", async () => {
+    const logger = fakeLogger();
+    const a = makeApp({ logger });
+    const res = await request(a)
+      .get("/v1/me")
+      .set("Authorization", `Bearer ${GOOD_TOKEN}`)
+      .set("Cookie", "session=abc");
+    expect(res.status).toBe(200);
+    await vi.waitFor(() => expect(logger.info).toHaveBeenCalledTimes(1));
+
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+    const [message, fields] = logger.info.mock.calls[0] as [string, Record<string, unknown>];
+    expect(message).toBe("request");
+    expect(fields).toEqual({
+      requestId: res.headers["x-request-id"],
+      method: "GET",
+      route: "/v1/me",
+      status: 200,
+      latencyMs: expect.any(Number),
+      uid: "user-1",
+    });
+    const line = JSON.stringify(fields);
+    for (const secret of [GOOD_TOKEN, "jane@example.com", "session=abc"]) {
+      expect(line).not.toContain(secret);
+    }
+
+    // A rejected request also logs exactly one line, at warn, with no uid.
+    const denied = await request(a).get("/v1/me");
+    await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledTimes(1));
+    const deniedFields = logger.warn.mock.calls[0]?.[1];
+    expect(deniedFields).toMatchObject({ requestId: denied.headers["x-request-id"], status: 401 });
+    expect(deniedFields).not.toHaveProperty("uid");
+    expect(logger.info).toHaveBeenCalledTimes(1);
   });
 });
