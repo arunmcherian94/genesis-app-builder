@@ -1,0 +1,79 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { readCallbackResult, useConnect } from '@/composables/useConnect'
+import { useLocations } from '@/composables/useLocations'
+
+const { locations, loading, error } = useLocations()
+const { connect, pending, error: connectError } = useConnect()
+
+// Read once when the card appears; this also removes the params from the URL.
+const result = ref(readCallbackResult(useRoute(), useRouter()))
+
+const successMessage = computed(() => {
+  if (result.value?.type !== 'connected') return null
+  const id = result.value.locationId
+  const match = locations.value.find((l) => l.locationId === id)
+  return `Connected: ${match?.locationName ?? id}`
+})
+</script>
+
+<template>
+  <Card>
+    <CardHeader>
+      <CardTitle>Connected sub-accounts</CardTitle>
+      <CardDescription>HighLevel sub-accounts your projects can use.</CardDescription>
+    </CardHeader>
+    <CardContent class="flex flex-col gap-4">
+      <Alert v-if="result?.type === 'error'" variant="destructive" role="alert">
+        <AlertDescription>{{ result.message }}</AlertDescription>
+      </Alert>
+      <Alert v-else-if="successMessage" role="status">
+        <AlertDescription>{{ successMessage }}</AlertDescription>
+      </Alert>
+      <Alert v-if="connectError" variant="destructive" role="alert">
+        <AlertDescription>{{ connectError }}</AlertDescription>
+      </Alert>
+
+      <p v-if="loading" class="text-muted-foreground text-sm">Loading sub-accounts...</p>
+      <Alert v-else-if="error" variant="destructive" role="alert">
+        <AlertDescription>{{ error }}</AlertDescription>
+      </Alert>
+      <div v-else-if="locations.length === 0">
+        <p class="font-medium">Not connected</p>
+        <p class="text-muted-foreground text-sm">
+          Connect a HighLevel sub-account to let your apps read its contacts, conversations and
+          calendars.
+        </p>
+      </div>
+      <ul v-else class="flex flex-col gap-3">
+        <li
+          v-for="l in locations"
+          :key="l.locationId"
+          class="flex items-center justify-between gap-3"
+        >
+          <div class="min-w-0">
+            <p v-if="l.locationName" class="truncate font-medium">{{ l.locationName }}</p>
+            <p v-else class="text-muted-foreground truncate text-sm">
+              {{ l.locationId }} (name unavailable)
+            </p>
+            <p v-if="l.status !== 'connected'" class="text-muted-foreground text-xs">
+              Connect it again to fix
+            </p>
+          </div>
+          <Badge :variant="l.status === 'connected' ? 'default' : 'destructive'">
+            {{ l.status === 'connected' ? 'Connected' : 'Needs reconnect' }}
+          </Badge>
+        </li>
+      </ul>
+
+      <div>
+        <Button :disabled="pending" @click="connect">Connect a sub-account</Button>
+      </div>
+    </CardContent>
+  </Card>
+</template>
