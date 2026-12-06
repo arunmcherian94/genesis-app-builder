@@ -12,6 +12,8 @@ info:
     (`unauthenticated`, `not-found`, `method-not-allowed`, `validation-failed`,
     `bad-request`, `internal`). The URIs are identifiers only; no page is served there.
     Every problem carries a `requestId` that matches the `X-Request-Id` response header.
+    Any other client error (for example 413 or 415) is a problem with type `about:blank`
+    and the HTTP status phrase as its title (the `4XX` response on each operation).
 servers:
   - url: https://asia-south1-genesis-app-builder-989e5.cloudfunctions.net/api
     description: Deployed Cloud Function
@@ -36,6 +38,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
         "500":
           $ref: "#/components/responses/Internal"
   /v1/me:
@@ -55,6 +63,12 @@ paths:
                 $ref: "#/components/schemas/Me"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
         "500":
           $ref: "#/components/responses/Internal"
 components:
@@ -124,8 +138,10 @@ components:
           items:
             $ref: "#/components/schemas/FieldError"
   responses:
-    BadRequest:
-      description: The request could not be parsed (for example malformed JSON).
+    ClientError:
+      description: |
+        Any other client error, for example 400 malformed JSON (outside the Cloud Functions
+        runtime, which answers that itself), 413 body too large or 415 unsupported media type.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -135,15 +151,6 @@ components:
             $ref: "#/components/schemas/Problem"
     Unauthenticated:
       description: Missing, invalid or expired ID token.
-      headers:
-        X-Request-Id:
-          $ref: "#/components/headers/XRequestId"
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-    NotFound:
-      description: No such route or resource.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
