@@ -11,6 +11,7 @@
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
+    "ci:lint": "oxlint . && eslint .",
     "format": "prettier --write --experimental-cli src/",
     "typecheck": "vue-tsc --build",
     "test": "vitest run"
