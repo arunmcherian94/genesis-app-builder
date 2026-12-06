@@ -40,7 +40,12 @@
 //   - Transient error → release the lock if ours, keep status, throw upstream.
 import { randomUUID } from "node:crypto";
 
-import { FieldValue, Timestamp, type DocumentSnapshot, type Firestore } from "firebase-admin/firestore";
+import {
+  FieldValue,
+  Timestamp,
+  type DocumentSnapshot,
+  type Firestore,
+} from "firebase-admin/firestore";
 
 import type { TokenSet } from "../highlevel/oauthClient.js";
 import { log, type Logger } from "../lib/logger.js";
@@ -99,7 +104,11 @@ export interface TokenProviderOptions {
 
 export interface TokenProvider {
   /** `requestId` goes on every log line this call writes. */
-  getAccessToken(uid: string, locationId: string, requestId: string): Promise<string>;
+  getAccessToken(
+    uid: string,
+    locationId: string,
+    requestId: string,
+  ): Promise<string>;
 }
 
 const DEFAULT_WAIT_INITIAL_MS = 100;
@@ -128,7 +137,8 @@ function errorKind(err: unknown): string | undefined {
   return undefined;
 }
 
-const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const realSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
   const { db, refresh, skewSeconds, lockSeconds } = opts;
@@ -139,23 +149,35 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
   const waitMaxMs = opts.waitMaxMs ?? DEFAULT_WAIT_MAX_MS;
   const random = opts.random ?? Math.random;
 
-  const isValid = (c: ConnectionDoc): boolean => c.expiresAt.toMillis() - skewSeconds * 1000 > now();
+  const isValid = (c: ConnectionDoc): boolean =>
+    c.expiresAt.toMillis() - skewSeconds * 1000 > now();
 
   const lockFree = (c: ConnectionDoc): boolean =>
-    c.refreshLockUntil === null || c.refreshLockUntil === undefined || c.refreshLockUntil.toMillis() <= now();
+    c.refreshLockUntil === null ||
+    c.refreshLockUntil === undefined ||
+    c.refreshLockUntil.toMillis() <= now();
 
   /** Throws for a missing or needs_reconnect connection; otherwise returns its data. */
   function checkConnection(snap: DocumentSnapshot): ConnectionDoc {
-    if (!snap.exists) throw new TokenError("not_connected", "No HighLevel connection for this sub-account");
+    if (!snap.exists)
+      throw new TokenError(
+        "not_connected",
+        "No HighLevel connection for this sub-account",
+      );
     const c = snap.data() as ConnectionDoc;
     if (c.status === "needs_reconnect") {
-      throw new TokenError("reconnect_required", "The sub-account must be connected again");
+      throw new TokenError(
+        "reconnect_required",
+        "The sub-account must be connected again",
+      );
     }
     return c;
   }
 
   async function claim(uid: string, locationId: string): Promise<ClaimResult> {
-    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
+    const ref = db
+      .collection("hlConnections")
+      .doc(connectionId(uid, locationId));
 
     // Plain read first: the common case (valid token) and waiting (lock held)
     // need no transaction, which keeps waiters from contending with the
@@ -180,8 +202,16 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
   }
 
   /** Writes a successful refresh. Returns false if the stored token moved on (not written). */
-  async function saveRefreshed(uid: string, locationId: string, lockId: string, spent: string, fresh: TokenSet): Promise<boolean> {
-    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
+  async function saveRefreshed(
+    uid: string,
+    locationId: string,
+    lockId: string,
+    spent: string,
+    fresh: TokenSet,
+  ): Promise<boolean> {
+    const ref = db
+      .collection("hlConnections")
+      .doc(connectionId(uid, locationId));
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) return false;
@@ -194,38 +224,71 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
         scopes: fresh.scopes,
         updatedAt: FieldValue.serverTimestamp(),
         // Clear the lock only if it is still ours; another holder clears its own.
-        ...(c.refreshLockId === lockId ? { refreshLockUntil: null, refreshLockId: null } : {}),
+        ...(c.refreshLockId === lockId
+          ? { refreshLockUntil: null, refreshLockId: null }
+          : {}),
       });
       return true;
     });
   }
 
   /** Marks both documents needs_reconnect. Returns false if the token was rotated by someone else. */
-  async function markReconnect(uid: string, locationId: string, lockId: string, spent: string): Promise<boolean> {
-    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
-    const locRef = db.collection("users").doc(uid).collection("locations").doc(locationId);
+  async function markReconnect(
+    uid: string,
+    locationId: string,
+    lockId: string,
+    spent: string,
+  ): Promise<boolean> {
+    const ref = db
+      .collection("hlConnections")
+      .doc(connectionId(uid, locationId));
+    const locRef = db
+      .collection("users")
+      .doc(uid)
+      .collection("locations")
+      .doc(locationId);
     return db.runTransaction(async (tx) => {
       const [snap, locSnap] = await Promise.all([tx.get(ref), tx.get(locRef)]);
-      if (!snap.exists) return true;
+      // Deleted meanwhile: not ours to mark. The caller re-reads and gets not_connected.
+      if (!snap.exists) return false;
       const c = snap.data() as ConnectionDoc;
-      const ownLock = c.refreshLockId === lockId ? { refreshLockUntil: null, refreshLockId: null } : {};
+      const ownLock =
+        c.refreshLockId === lockId
+          ? { refreshLockUntil: null, refreshLockId: null }
+          : {};
       if (c.refreshToken !== spent) {
         if (Object.keys(ownLock).length > 0) tx.update(ref, ownLock);
         return false;
       }
-      tx.update(ref, { status: "needs_reconnect", updatedAt: FieldValue.serverTimestamp(), ...ownLock });
+      tx.update(ref, {
+        status: "needs_reconnect",
+        updatedAt: FieldValue.serverTimestamp(),
+        ...ownLock,
+      });
       if (locSnap.exists) {
-        tx.update(locRef, { status: "needs_reconnect", updatedAt: FieldValue.serverTimestamp() });
+        tx.update(locRef, {
+          status: "needs_reconnect",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
       }
       return true;
     });
   }
 
-  async function releaseLock(uid: string, locationId: string, lockId: string): Promise<void> {
-    const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
+  async function releaseLock(
+    uid: string,
+    locationId: string,
+    lockId: string,
+  ): Promise<void> {
+    const ref = db
+      .collection("hlConnections")
+      .doc(connectionId(uid, locationId));
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      if (snap.exists && (snap.data() as ConnectionDoc).refreshLockId === lockId) {
+      if (
+        snap.exists &&
+        (snap.data() as ConnectionDoc).refreshLockId === lockId
+      ) {
         tx.update(ref, { refreshLockUntil: null, refreshLockId: null });
       }
     });
@@ -240,8 +303,18 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
     spent: string,
   ): Promise<string | null> {
     const started = now();
-    const logLine = (outcome: string, extra: Record<string, unknown> = {}): void =>
-      logger.info("hl.refresh", { requestId, uid, locationId, outcome, latencyMs: now() - started, ...extra });
+    const logLine = (
+      outcome: string,
+      extra: Record<string, unknown> = {},
+    ): void =>
+      logger.info("hl.refresh", {
+        requestId,
+        uid,
+        locationId,
+        outcome,
+        latencyMs: now() - started,
+        ...extra,
+      });
 
     let fresh: TokenSet;
     try {
@@ -255,15 +328,27 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
           return null;
         }
         logLine("invalid_grant");
-        throw new TokenError("reconnect_required", "HighLevel rejected the refresh token");
+        throw new TokenError(
+          "reconnect_required",
+          "HighLevel rejected the refresh token",
+        );
       }
       await releaseLock(uid, locationId, lockId);
       if (kind === "invalid_client") {
         // Our credentials, not the user's grant: keep the connection
         // `connected` (marking it broken would make every user reconnect
         // for an operator mistake) and log it as an error.
-        logger.error("hl.refresh", { requestId, uid, locationId, outcome: "client_rejected", latencyMs: now() - started });
-        throw new TokenError("misconfigured", "HighLevel rejected the app's client credentials");
+        logger.error("hl.refresh", {
+          requestId,
+          uid,
+          locationId,
+          outcome: "client_rejected",
+          latencyMs: now() - started,
+        });
+        throw new TokenError(
+          "misconfigured",
+          "HighLevel rejected the app's client credentials",
+        );
       }
       // Only the error kind is logged: upstream messages are not trusted to be token-free.
       logLine("upstream_error", { errorKind: kind ?? "unknown" });
@@ -275,20 +360,38 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
     return fresh.accessToken;
   }
 
-  async function getAccessToken(uid: string, locationId: string, requestId: string): Promise<string> {
+  async function getAccessToken(
+    uid: string,
+    locationId: string,
+    requestId: string,
+  ): Promise<string> {
     const deadline = now() + lockSeconds * 1000;
     let wait = waitInitialMs;
     for (;;) {
       const result = await claim(uid, locationId);
       if (result.type === "token") return result.accessToken;
       if (result.type === "claimed") {
-        const token = await refreshAsHolder(requestId, uid, locationId, result.lockId, result.refreshToken);
+        const token = await refreshAsHolder(
+          requestId,
+          uid,
+          locationId,
+          result.lockId,
+          result.refreshToken,
+        );
         if (token !== null) return token;
         continue;
       }
       if (now() >= deadline) {
-        logger.warn("hl.refresh", { requestId, uid, locationId, outcome: "busy" });
-        throw new TokenError("busy", "Another request is refreshing this connection");
+        logger.warn("hl.refresh", {
+          requestId,
+          uid,
+          locationId,
+          outcome: "busy",
+        });
+        throw new TokenError(
+          "busy",
+          "Another request is refreshing this connection",
+        );
       }
       // Equal jitter (half fixed, half random): waiters on one connection
       // spread out instead of re-reading in lockstep.
