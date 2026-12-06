@@ -74,10 +74,19 @@ const successMessage = computed(() =>
         </li>
       </ul>
 
-      <div>
-        <Button :disabled="pending" :aria-busy="pending" @click="connect">
+      <div class="flex flex-col items-start gap-2">
+        <Button
+          :disabled="pending"
+          :aria-busy="pending"
+          aria-describedby="connect-hint"
+          @click="connect"
+        >
           {{ pending ? 'Opening HighLevel...' : 'Connect a sub-account' }}
         </Button>
+        <!-- HighLevel refuses non-admins on its own page and never redirects back, so say it here. -->
+        <p id="connect-hint" class="text-muted-foreground text-xs">
+          You'll need to be an admin of the sub-account (or its agency) in HighLevel.
+        </p>
       </div>
     </CardContent>
   </Card>
