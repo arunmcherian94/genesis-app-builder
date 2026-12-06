@@ -89,6 +89,8 @@ export async function startOAuth(ctx: OAuthContext, uid: string, requestId: stri
     client_id: secrets.clientId,
     redirect_uri: config.redirectUri,
     scope: config.scopes.join(" "),
+    // A draft/test app's install page never loads without it (found on the live connect).
+    ...(config.appVersionId !== undefined ? { version_id: config.appVersionId } : {}),
     state,
   }).toString();
 

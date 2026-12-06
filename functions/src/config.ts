@@ -33,6 +33,8 @@ export interface HighLevelConfig {
   apiVersion: string;
   /** Scopes requested on connect (sent space-separated). */
   scopes: string[];
+  /** HL_APP_VERSION_ID: sent as `version_id` on the authorize URL when set (a draft app needs it). */
+  appVersionId?: string | undefined;
   /** Redirect URI registered on the HighLevel app; must match exactly. */
   redirectUri: string;
   /** Lifetime of a single-use OAuth `state`, in seconds. */
@@ -103,7 +105,7 @@ export const DEFAULTS = {
       "calendars.readonly",
       "calendars/events.readonly",
       "locations.readonly",
-      "locations/customFields.readonly",
+      "locations/customValues.readonly",
       "locations/tags.readonly",
       "contacts.write",
       "calendars/events.write",
@@ -185,6 +187,7 @@ function readHighLevel(env: Env): HighLevelConfig {
     apiBaseUrl: trimSlash(nonEmpty(env.HL_API_BASE_URL) ?? d.apiBaseUrl),
     apiVersion: nonEmpty(env.HL_API_VERSION) ?? d.apiVersion,
     scopes: wordList(env.HL_SCOPES) ?? [...d.scopes],
+    appVersionId: nonEmpty(env.HL_APP_VERSION_ID),
     redirectUri: nonEmpty(env.HL_REDIRECT_URI) ?? d.redirectUri,
     stateTtlSeconds: positiveInt(
       "OAUTH_STATE_TTL_SECONDS",

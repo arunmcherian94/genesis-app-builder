@@ -140,6 +140,11 @@ const tokenCalls = (fetch: FetchFn) =>
   vi.mocked(fetch).mock.calls.filter(([u]) => String(u).endsWith("/oauth/token")).length;
 
 describe("POST /v1/oauth/start", () => {
+  it("start adds version_id when HL_APP_VERSION_ID is set", async () => {
+    const s = setup({ env: { HL_APP_VERSION_ID: "app-version-1" } });
+    expect((await start(s.app)).url.searchParams.get("version_id")).toBe("app-version-1");
+  });
+
   it("start returns the authorize URL", async () => {
     const s = setup();
     const { url, state, binding } = await start(s.app);
@@ -154,6 +159,8 @@ describe("POST /v1/oauth/start", () => {
     expect(q.get("redirect_uri")).toBe("https://genesis-app-builder-989e5.web.app/v1/oauth/callback");
     expect(q.get("scope")?.split(" ")).toContain("contacts.readonly");
     expect(q.get("scope")?.split(" ")).toHaveLength(11);
+    expect(q.get("scope")?.split(" ")).toContain("locations/customValues.readonly");
+    expect(q.has("version_id")).toBe(false); // only sent when HL_APP_VERSION_ID is set
     expect(state).toMatch(/^[\w-]+$/);
 
     // Stored under the state's hash only (never the raw value), for this user, expiring after the TTL.
