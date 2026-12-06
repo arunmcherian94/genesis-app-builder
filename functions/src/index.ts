@@ -2,12 +2,21 @@
 // Each export is one deployed function; `api` serves the whole Express app.
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onRequest } from "firebase-functions/v2/https";
+import { defineSecret } from "firebase-functions/params";
 
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
-import { verifyFirebaseIdToken } from "./lib/firebase.js";
+import { firestore, verifyFirebaseIdToken } from "./lib/firebase.js";
+import { firestoreOAuthRepo } from "./oauth/repo.js";
 
 const config = loadConfig();
+
+// Secret Manager (deployed) or functions/.secret.local (emulator). Bound to
+// `api` below so the runtime injects them; values are read per request, since
+// they do not exist at deploy-analysis time.
+const hlClientId = defineSecret("HL_CLIENT_ID");
+const hlClientSecret = defineSecret("HL_CLIENT_SECRET");
+const stateSigningSecret = defineSecret("STATE_SIGNING_SECRET");
 
 // Applies to every function in this codebase (must run before they are defined).
 setGlobalOptions({
@@ -17,4 +26,17 @@ setGlobalOptions({
   maxInstances: config.maxInstances,
 });
 
-export const api = onRequest(createApp(config, { verifyIdToken: verifyFirebaseIdToken }));
+export const api = onRequest(
+  { secrets: [hlClientId, hlClientSecret, stateSigningSecret] },
+  createApp(config, {
+    verifyIdToken: verifyFirebaseIdToken,
+    oauth: {
+      repo: firestoreOAuthRepo(firestore),
+      secrets: () => ({
+        clientId: hlClientId.value(),
+        clientSecret: hlClientSecret.value(),
+        stateSigningSecret: stateSigningSecret.value(),
+      }),
+    },
+  }),
+);
