@@ -1,0 +1,73 @@
+// Runtime configuration for the functions. Every value comes from
+// process.env with a default here; nothing else reads process.env directly.
+// Each key is documented in .env.example.
+
+export interface Config {
+  /** Region for every function (setGlobalOptions). */
+  region: string;
+  /** Maximum run time of a single function invocation, in seconds. */
+  timeoutSeconds: number;
+  /**
+   * Origins allowed to call the API from a browser. Each entry is an exact
+   * origin or a pattern where `*` stands for one DNS-label fragment.
+   */
+  corsAllowedOrigins: string[];
+}
+
+export const DEFAULTS = {
+  region: "asia-south1",
+  timeoutSeconds: 540,
+  corsAllowedOrigins: [
+    // Firebase Hosting (deployed frontend)
+    "https://genesis-app-builder-989e5.web.app",
+    "https://genesis-app-builder-989e5.firebaseapp.com",
+    // Vite dev server
+    "http://localhost:5173",
+    // Hosting emulator
+    "http://localhost:5000",
+    "http://127.0.0.1:5000",
+    // Sandpack bundler, e.g. https://2-19-8-sandpack.codesandbox.io
+    "https://*-sandpack.codesandbox.io",
+  ],
+} as const;
+
+type Env = Record<string, string | undefined>;
+
+/** Builds the config from an environment (process.env by default). */
+export function loadConfig(env: Env = process.env): Config {
+  return {
+    region: nonEmpty(env.FUNCTIONS_REGION) ?? DEFAULTS.region,
+    timeoutSeconds: positiveInt(
+      "FUNCTION_TIMEOUT_SECONDS",
+      env.FUNCTION_TIMEOUT_SECONDS,
+      DEFAULTS.timeoutSeconds,
+    ),
+    corsAllowedOrigins: originList(env.CORS_ALLOWED_ORIGINS) ?? [
+      ...DEFAULTS.corsAllowedOrigins,
+    ],
+  };
+}
+
+function nonEmpty(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/** Parses a positive integer; a set but invalid value fails at startup. */
+function positiveInt(name: string, value: string | undefined, fallback: number): number {
+  const raw = nonEmpty(value);
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return Number(raw);
+}
+
+/** Splits a comma-separated list, dropping blanks; undefined if empty. */
+function originList(value: string | undefined): string[] | undefined {
+  const entries = (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  return entries.length > 0 ? entries : undefined;
+}
