@@ -9,8 +9,8 @@ A signed-in user clicks **Connect a sub-account**, picks a sub-account on HighLe
 ## Acceptance criteria
 Tests stay lean: HighLevel is always mocked (recorded responses, no live calls). The Firestore emulator is used only for the rules tests and the refresh concurrency test, because those test Firestore's own behaviour (rules, transactions).
 
-1. **Start:** `POST /v1/oauth/start` (signed in) returns `200 {authorizeUrl}`, which carries `response_type=code`, `client_id`, `redirect_uri`, the configured scopes (space-separated) and a signed `state`. It also records a one-time nonce. A request with no token gets `401`. — test: `functions/src/oauth/oauth.test.ts` › "start returns the authorize URL" / "start needs a token"
-2. **State checks:** the callback rejects a `state` that has a bad signature, has expired, or has already been used (replay). In each case there is no token exchange, and the browser is redirected to `/dashboard?connectError=invalid_state`. — test: `functions/src/oauth/state.test.ts` (sign / verify / expiry / tamper) · `oauth.test.ts` › "callback rejects forged state" / "expired state" / "replayed state"
+1. **Start:** `POST /v1/oauth/start` (signed in) returns `200 {authorizeUrl, browserBinding}`. The URL carries `response_type=code`, `client_id`, `redirect_uri`, the configured scopes (space-separated) and a signed `state`. It also records a one-time nonce. `browserBinding` is a one-time random value whose SHA-256 is inside the signed state (P11). A request with no token gets `401`. — test: `functions/src/oauth/oauth.test.ts` › "start returns the authorize URL" / "start needs a token"
+2. **State checks:** the callback rejects a `state` that has a bad signature, has expired, or has already been used (replay). In each case there is no token exchange, and the browser is redirected to `/dashboard?connectError=invalid_state`. A callback whose `__session` cookie is missing or doesn't match the state's binding is redirected with `connectError=browser_mismatch`, also without an exchange (P11). Any other error on the callback path, including a request the validator rejects, still ends as a redirect, never a JSON error page. — test: `functions/src/oauth/state.test.ts` (sign / verify / expiry / tamper) · `oauth.test.ts` › "callback rejects forged state" / "expired state" / "replayed state" / browser binding tests
 3. **Callback:** with a valid `state` and `code`, the server:
    - exchanges the code (mocked HighLevel);
    - fetches the sub-account name;
@@ -30,11 +30,13 @@ Tests stay lean: HighLevel is always mocked (recorded responses, no live calls).
    - when it is expired, two concurrent calls make **exactly one** refresh call, and both get the new token;
    - an `invalid_grant` style failure (400/401) marks both documents `needs_reconnect`;
    - a network error or 5xx keeps `connected`, releases the lock and throws;
-   - a crashed holder's lock expires on its own (`HL_REFRESH_LOCK_SECONDS`).
+   - a crashed holder's lock expires on its own (`HL_REFRESH_LOCK_SECONDS`, which must exceed twice `HL_REQUEST_TIMEOUT_MS`; config check);
+   - `invalid_client` / `unauthorized_client` is a configuration error, not a dead token: logged, status kept;
+   - a connection that doesn't exist throws `not_connected`.
 
-   — test: `functions/src/oauth/refresh.test.ts` (Firestore emulator)
+   — test: `functions/src/oauth/refresh.test.ts` · repo transaction tests on the Firestore emulator (state consumed once, connection cap)
 5. **Rules:** the owner can read their own `users/{uid}/locations/*`; another user can't. `hlConnections` and `oauthStates` can't be read by anyone. Every client write is denied. — test: `functions/test/rules/firestore.rules.test.ts` (emulator; `npm --prefix functions run test:rules`)
-6. **Dashboard:** a "Connected sub-accounts" card lists the user's sub-accounts live (Firestore listener, `useLocations`), each with its name and a status badge (connected / needs reconnect). It shows a "Not connected" empty state, and a **Connect a sub-account** button that calls `/v1/oauth/start` and goes to HighLevel. After the callback, a short message confirms the connection or explains the error, and the query string is cleared. — test: `frontend/src/composables/useLocations.test.ts` · `frontend/src/composables/useConnect.test.ts`
+6. **Dashboard:** a "Connected sub-accounts" card lists the user's sub-accounts live (Firestore listener, `useLocations`), each with its name and a status badge (connected / needs reconnect). It shows a "Not connected" empty state, and a **Connect a sub-account** button that calls `/v1/oauth/start`, stores the binding cookie and goes to HighLevel, but only to an https URL on an allowed host (`VITE_OAUTH_AUTHORIZE_HOSTS`). After the callback, a short message confirms the connection (naming it only if it is really in the list) or explains the error, and the query string is cleared. A failed listener can be retried. — test: `frontend/src/composables/useLocations.test.ts` · `frontend/src/composables/useConnect.test.ts`
 7. **No secrets in logs:** the log lines from start, callback and refresh never contain an access token, refresh token, code, `state` or client secret. — test: `oauth.test.ts` › "logs carry no tokens" · `refresh.test.ts` › "logs carry no tokens"
 8. **Live (user, after the secrets are set):**
    - connect the sandbox sub-account on the deployed URL → it appears as `connected` with its name;
@@ -78,9 +80,11 @@ oauthStates/{nonce}                 server only
 - App-level token encryption: Firestore already encrypts at rest, and envelope encryption with Cloud KMS is noted as an improvement.
 - A Firestore TTL policy to clean up used or expired `oauthStates` documents (tiny; deferred).
 - PKCE: HighLevel's install flow doesn't support it (their docs).
+- A rate limit on `POST /v1/oauth/start` (the S5 token bucket can cover it); each call writes one small document.
+- **Known platform limit:** Cloud Functions' own request logs record the full callback URL, including the one-time `code` and `state`. Our logs never do (AC7). Both are single-use and the code expires in 5 minutes; the binding cookie means a leaked pair can't be finished from another browser.
 
 ## Provisional decisions (my leans; to review)
-- **P1. The callback answers with redirects, not problem+json.** It is a browser navigation from HighLevel, so every outcome is a `302` to `/dashboard?connected=…` or `?connectError=<kind>`. Kinds: `invalid_state`, `denied`, `company_token`, `limit_reached`, `exchange_failed`. The detail is logged with the `requestId`.
+- **P1. The callback answers with redirects, not problem+json.** It is a browser navigation from HighLevel, so every outcome is a `302` to `/dashboard?connected=…` or `?connectError=<kind>`. Kinds: `invalid_state`, `browser_mismatch`, `denied`, `company_token`, `limit_reached`, `exchange_failed`. The detail is logged with the `requestId`.
 - **P2. One-time state:** a signed `state` (HMAC-SHA256 over `{uid, nonce, exp}`; `STATE_SIGNING_SECRET`; lifetime `OAUTH_STATE_TTL_SECONDS`, default 600) plus a server-only `oauthStates/{nonce}` document that the callback consumes in a transaction, so a replayed state fails. The signature alone can't stop a replay.
 - **P3. The authorize URL is built from configuration:**
   - `HL_AUTHORIZE_URL` (default `https://marketplace.gohighlevel.com/oauth/chooselocation`), plus `response_type`, `client_id`, `redirect_uri`, `scope` (`HL_SCOPES`, space-separated, defaulting to D29's 11 scopes) and `state`.
@@ -96,6 +100,7 @@ oauthStates/{nonce}                 server only
 - **P8. The Firestore emulator for the refresh concurrency test**, not a fake, because the transaction is the thing under test (the rules tests need the emulator anyway).
 - **P9. The redirect target after the callback** comes from `APP_BASE_URL` (default `https://genesis-app-builder-989e5.web.app`; for dev, `http://localhost:5173` in `functions/.env.local`).
 - **P10. The callback path allows unknown query parameters** (`x-eov-allow-unknown-query-parameters`), because HighLevel may add its own.
+- **P11. Browser binding (added after review; fixes login CSRF, RFC 6749 §10.12).** Without it, an attacker could send a victim the attacker's own authorize link, and the victim's sub-account would be connected to the attacker's Genesis account. `/start` returns a one-time `browserBinding`; the web app stores it in a `__session` cookie (Path `/v1/oauth/callback`, SameSite=Lax, Secure, `VITE_OAUTH_BINDING_MAX_AGE_SECONDS`, default 600) before going to HighLevel. The callback runs on our Hosting domain (D29), so the cookie arrives, and it must hash to the value inside the signed state. A cookie was chosen over a second "complete" step: one round trip. `__session` because Firebase Hosting forwards only that cookie to functions.
 
 ## Notes
 - Relies on D2 (tokens server-only), D15a (spec first), D15c (problems), D20 (data model, rules), D22 (several sub-accounts, cap 10, connect = reconnect, single-flight per connection), D29 (app, scopes, callback rewrite), D34.
