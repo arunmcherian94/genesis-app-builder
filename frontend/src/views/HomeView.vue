@@ -16,7 +16,7 @@ onMounted(refresh)
         <CardTitle class="text-2xl">Genesis</CardTitle>
         <CardDescription>AI app builder for HighLevel apps</CardDescription>
       </CardHeader>
-      <CardContent class="flex items-center gap-3">
+      <CardContent class="flex items-center gap-3" aria-live="polite">
         <span class="text-muted-foreground">health:</span>
         <Badge v-if="state === 'ok'" data-testid="health">ok</Badge>
         <Badge v-else-if="state === 'loading'" variant="secondary" data-testid="health">
@@ -24,7 +24,7 @@ onMounted(refresh)
         </Badge>
         <Badge v-else variant="destructive" data-testid="health">error</Badge>
       </CardContent>
-      <CardContent v-if="state === 'error'" class="text-destructive text-sm">
+      <CardContent v-if="state === 'error'" role="alert" class="text-destructive text-sm">
         {{ error }}
       </CardContent>
     </Card>
