@@ -55,7 +55,7 @@ export interface paths {
         put?: never;
         /**
          * Start connecting a HighLevel sub-account
-         * @description Returns HighLevel's authorize URL with a signed, one-time `state` for the caller.
+         * @description Returns HighLevel's authorize URL with a random, single-use `state` for the caller.
          *     The browser then navigates to it; HighLevel redirects back to `/v1/oauth/callback`.
          */
         post: operations["startOAuth"];
@@ -75,9 +75,10 @@ export interface paths {
         /**
          * HighLevel's OAuth redirect target
          * @description Public: reached by a browser redirect from HighLevel (through the Firebase Hosting
-         *     rewrite), so there is no bearer token; the signed one-time `state` identifies the
-         *     user, and the `__session` cookie set by the web app at start must match the state's
-         *     browser binding (so a link started by someone else can't finish in your browser).
+         *     rewrite), so there is no bearer token. The `__session` cookie set by the web app at
+         *     start must exactly match `state` (so a link started by someone else can't finish in
+         *     your browser); the server then consumes the stored single-use `state`, which identifies
+         *     the user.
          *     Every outcome is a `302` to the app's dashboard: `?connected=<locationId>`
          *     on success, `?connectError=<kind>` otherwise (`invalid_state`, `browser_mismatch`, `denied`,
          *     `company_token`, `limit_reached`, `exchange_failed`). HighLevel may add query
@@ -107,14 +108,15 @@ export interface components {
         OAuthStart: {
             /**
              * Format: uri
-             * @description HighLevel's sub-account picker, with client ID, scopes and signed state.
+             * @description HighLevel's sub-account picker, with client ID, scopes and the single-use state.
              */
             authorizeUrl: string;
             /**
-             * @description One-time random value that ties this connect flow to the browser that started it
-             *     (login-CSRF protection). The web app stores it in a `__session` cookie scoped to
-             *     `/v1/oauth/callback` before navigating; the callback requires it. `__session` is the
-             *     only cookie Firebase Hosting forwards to functions.
+             * @description Equals the `state` in `authorizeUrl`. The web app stores it in a `__session` cookie
+             *     scoped to `/v1/oauth/callback` before navigating; the callback requires the cookie
+             *     to exactly match the returned `state`, which ties this connect flow to the browser
+             *     that started it (login-CSRF protection). `__session` is the only cookie Firebase
+             *     Hosting forwards to functions.
              */
             browserBinding: string;
         };
