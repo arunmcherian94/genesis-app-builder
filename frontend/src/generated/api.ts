@@ -76,8 +76,10 @@ export interface paths {
          * HighLevel's OAuth redirect target
          * @description Public: reached by a browser redirect from HighLevel (through the Firebase Hosting
          *     rewrite), so there is no bearer token; the signed one-time `state` identifies the
-         *     user. Every outcome is a `302` to the app's dashboard: `?connected=<locationId>`
-         *     on success, `?connectError=<kind>` otherwise (`invalid_state`, `denied`,
+         *     user, and the `__session` cookie set by the web app at start must match the state's
+         *     browser binding (so a link started by someone else can't finish in your browser).
+         *     Every outcome is a `302` to the app's dashboard: `?connected=<locationId>`
+         *     on success, `?connectError=<kind>` otherwise (`invalid_state`, `browser_mismatch`, `denied`,
          *     `company_token`, `limit_reached`, `exchange_failed`). HighLevel may add query
          *     parameters of its own, so unknown ones are allowed.
          */
@@ -108,6 +110,13 @@ export interface components {
              * @description HighLevel's sub-account picker, with client ID, scopes and signed state.
              */
             authorizeUrl: string;
+            /**
+             * @description One-time random value that ties this connect flow to the browser that started it
+             *     (login-CSRF protection). The web app stores it in a `__session` cookie scoped to
+             *     `/v1/oauth/callback` before navigating; the callback requires it. `__session` is the
+             *     only cookie Firebase Hosting forwards to functions.
+             */
+            browserBinding: string;
         };
         FieldError: {
             /** @description Location of the offending value, for example `/name`. */
