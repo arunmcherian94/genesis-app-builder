@@ -15,7 +15,7 @@ import { errorMapper, notFound } from "./middleware/errors.js";
 import { REQUEST_ID_HEADER, requestId } from "./middleware/requestId.js";
 import { requestLog } from "./middleware/requestLog.js";
 import { openApiValidation } from "./middleware/validation.js";
-import { oauthRoutes } from "./oauth/routes.js";
+import { callbackErrorRedirect, oauthRoutes } from "./oauth/routes.js";
 import type { OAuthDeps } from "./oauth/service.js";
 
 type Health = components["schemas"]["Health"];
@@ -125,6 +125,10 @@ export function createApp(config: Config, deps: AppDeps): Express {
   app.use(router);
 
   app.use(notFound());
+  // The OAuth callback is a browser navigation: its errors become a redirect
+  // to the dashboard, not a problem body (S3 P1). Path-checked, so every
+  // other request falls through to the problem mapper.
+  if (deps.oauth !== undefined) app.use(callbackErrorRedirect(config.appBaseUrl, logger));
   app.use(errorMapper(logger));
   return app;
 }

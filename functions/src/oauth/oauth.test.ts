@@ -382,6 +382,28 @@ describe("GET /v1/oauth/callback", () => {
     }
   });
 
+  it("a request the spec validator rejects still redirects with invalid_state", async () => {
+    const s = setup();
+    const { state, binding } = await start(s.app);
+    const longCode = "c".repeat(2049); // over the spec's maxLength
+    expect(await callback(s.app, { code: longCode, state }, binding)).toEqual({ connectError: "invalid_state" });
+    // A repeated parameter (an array where the spec says string).
+    const res = await request(s.app)
+      .get(`/v1/oauth/callback?code=${CODE}&state=${state}&state=${state}`)
+      .set("Cookie", `__session=${binding}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(`${APP}/dashboard?connectError=invalid_state`);
+    expect(tokenCalls(s.fetch)).toBe(0);
+    // The log line names the rejection but never quotes the query.
+    expect(s.lines.some((l) => l.includes("rejected_before_handler"))).toBe(true);
+    expect(s.lines.join("\n")).not.toContain(longCode);
+
+    // Other paths keep their problem+json answers.
+    const other = await request(s.app).get("/v1/oauth/callback/extra");
+    expect(other.status).toBe(404);
+    expect(other.headers["content-type"]).toMatch(/^application\/problem\+json/);
+  });
+
   it("an unexpected error still redirects", async () => {
     const s = setup();
     s.repo.saveConnection = async () => {

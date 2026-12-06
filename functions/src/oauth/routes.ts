@@ -1,13 +1,16 @@
 // POST /v1/oauth/start (bearer) and GET /v1/oauth/callback (public, reached
 // by HighLevel's redirect through the Hosting rewrite). Thin: service.ts does
 // the work.
-import { Router, type Request, type Response } from "express";
+import { Router, type ErrorRequestHandler, type Request, type Response } from "express";
 
 import type { components } from "../generated/api.js";
+import type { Logger } from "../lib/logger.js";
 import { requireUid } from "../middleware/auth.js";
 import { handleCallback, startOAuth, type CallbackQuery, type OAuthContext } from "./service.js";
 
 type OAuthStart = components["schemas"]["OAuthStart"];
+
+export const CALLBACK_PATH = "/v1/oauth/callback";
 
 /** The query value if it is a single string (the spec validator checks types). */
 function queryString(value: unknown): string | undefined {
@@ -46,7 +49,7 @@ export function oauthRoutes(ctx: OAuthContext, appBaseUrl: string): Router {
 
   // Always a 302 to the dashboard, never a JSON problem: this is a browser
   // navigation, so an error page would strand the user (S3 P1).
-  router.get("/v1/oauth/callback", async (req: Request, res: Response) => {
+  router.get(CALLBACK_PATH, async (req: Request, res: Response) => {
     const requestId = String(res.locals.requestId);
     const query: CallbackQuery = {
       code: queryString(req.query.code),
@@ -62,8 +65,39 @@ export function oauthRoutes(ctx: OAuthContext, appBaseUrl: string): Router {
       ctx.logger.error("oauth", { requestId, step: "callback", outcome: "exchange_failed", err });
       params = { connectError: "exchange_failed" };
     }
-    res.redirect(302, `${appBaseUrl}/dashboard?${new URLSearchParams(params).toString()}`);
+    res.redirect(302, dashboardUrl(appBaseUrl, params));
   });
 
   return router;
+}
+
+function dashboardUrl(appBaseUrl: string, params: Record<string, string>): string {
+  return `${appBaseUrl}/dashboard?${new URLSearchParams(params).toString()}`;
+}
+
+/**
+ * Error middleware, mounted in app.ts just before the problem mapper: any
+ * error raised for `GET /v1/oauth/callback` before its handler redirects
+ * (the spec validator rejecting the query, a middleware throwing) still ends
+ * as a 302 to the dashboard with `connectError=invalid_state`, so the browser
+ * never lands on a JSON problem. Every other request passes through untouched.
+ */
+export function callbackErrorRedirect(appBaseUrl: string, logger: Logger): ErrorRequestHandler {
+  return (err: unknown, req, res, next) => {
+    if (req.method !== "GET" || req.path !== CALLBACK_PATH || res.headersSent) {
+      next(err);
+      return;
+    }
+    // Only the error's class and status: its message may quote the query (code, state).
+    const status = (err as { status?: unknown } | null)?.status;
+    logger.warn("oauth", {
+      requestId: res.locals.requestId,
+      step: "callback",
+      outcome: "invalid_state",
+      reason: "rejected_before_handler",
+      errorName: err instanceof Error ? err.name : typeof err,
+      ...(typeof status === "number" ? { errorStatus: status } : {}),
+    });
+    res.redirect(302, dashboardUrl(appBaseUrl, { connectError: "invalid_state" }));
+  };
 }
