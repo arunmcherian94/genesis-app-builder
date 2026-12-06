@@ -1,0 +1,10 @@
+extends:
+  - recommended
+rules:
+  # No licence chosen for the API yet; we don't invent one.
+  info-license: off
+  # /v1/health takes no input and needs no auth, so it has no 4xx to document.
+  operation-4xx-response: off
+  # BadRequest, NotFound, MethodNotAllowed and ValidationFailed are emitted by the
+  # shared middleware for any path; later slices' operations reference them.
+  no-unused-components: off

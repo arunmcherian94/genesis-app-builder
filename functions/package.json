@@ -11,7 +11,10 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen:types": "openapi-typescript openapi.yaml -o src/generated/api.ts && openapi-typescript openapi.yaml -o ../frontend/src/generated/api.ts",
+    "check:types": "node scripts/check-types.mjs",
+    "lint:api": "redocly lint openapi.yaml"
   },
   "dependencies": {
     "cors": "^2.8.6",
