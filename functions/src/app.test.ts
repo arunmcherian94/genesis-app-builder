@@ -196,6 +196,64 @@ describe("auth", () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
+  it("protected-path variants fail closed without a token", async () => {
+    // Any spelling of /v1/me that could reach the handler must pass auth
+    // first. Each one is rejected (401/404/405) and the handler never runs.
+    const verify = fakeVerifier();
+    const handler = vi.fn((_req: express.Request, res: express.Response) => {
+      res.json({ uid: "leak", email: null });
+    });
+    const a = makeApp({
+      verifyIdToken: verify,
+      mountRoutes: (router) => {
+        router.get("/v1/me", handler);
+      },
+    });
+    const variants: Array<[method: "get" | "head", path: string]> = [
+      ["get", "/v1/me/"],
+      ["get", "/V1/ME"],
+      ["get", "/v1/Me"],
+      ["head", "/v1/me"],
+      ["get", "//v1/me"],
+      ["get", "/v1//me"],
+      ["get", "/v1/./me"],
+      ["get", "/v1/x/../me"],
+      ["get", "/v1/%6De"],
+      ["get", "/v1/me;x"],
+      ["get", "/v1/me%2F"],
+      ["get", "/v1/me%00"],
+      ["get", "/v1/me.json"],
+      ["get", "/v1/me?x=1"],
+    ];
+    const seen: string[] = [];
+    for (const [method, path] of variants) {
+      const res = await request(a)[method](path);
+      seen.push(`${method.toUpperCase()} ${path} -> ${res.status}`);
+      expect([401, 404, 405], `${method} ${path}`).toContain(res.status);
+    }
+    expect(handler).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+    // Recorded so a change in how a variant is rejected shows in the diff.
+    expect(seen).toMatchInlineSnapshot(`
+      [
+        "GET /v1/me/ -> 401",
+        "GET /V1/ME -> 401",
+        "GET /v1/Me -> 401",
+        "HEAD /v1/me -> 405",
+        "GET //v1/me -> 404",
+        "GET /v1//me -> 404",
+        "GET /v1/./me -> 404",
+        "GET /v1/x/../me -> 404",
+        "GET /v1/%6De -> 404",
+        "GET /v1/me;x -> 404",
+        "GET /v1/me%2F -> 404",
+        "GET /v1/me%00 -> 404",
+        "GET /v1/me.json -> 404",
+        "GET /v1/me?x=1 -> 401",
+      ]
+    `);
+  });
+
   it("accepts a lower-case bearer scheme", async () => {
     const res = await request(app).get("/v1/me").set("Authorization", `bearer ${GOOD_TOKEN}`);
     expect(res.status).toBe(200);
