@@ -19,7 +19,7 @@ service cloud.firestore {
     }
 
     // Everything else, including hlConnections (tokens) and oauthStates
-    // (one-time nonces): no client reads or writes.
+    // (hashes of single-use OAuth states): no client reads or writes.
     match /{document=**} {
       allow read, write: if false;
     }

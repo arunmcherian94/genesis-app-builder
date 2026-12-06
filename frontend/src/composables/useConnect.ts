@@ -58,8 +58,9 @@ const defaultSetCookie: SetCookie = (cookie) => {
   document.cookie = cookie
 }
 
-// Browser binding: the server gives us a random value and also stores its hash in the signed
-// OAuth state. We keep the value in a cookie that is sent only to the callback URL. This ties
+// Browser binding: `browserBinding` is the OAuth `state` itself (random, single-use). We keep it
+// in a cookie sent only to the callback URL; the callback requires it to equal the `state`
+// HighLevel hands back. This ties
 // the connect flow to this browser, so a connect link someone else started cannot be finished
 // here (login CSRF). `__session` is the only cookie Firebase Hosting forwards to functions, and
 // the callback runs on our Hosting domain.
