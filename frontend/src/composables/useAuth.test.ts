@@ -7,9 +7,9 @@ vi.mock('firebase/auth', () => ({
   onAuthStateChanged: (_auth: unknown, cb: (u: unknown) => void) => {
     state.cb = cb
   },
-  signInWithEmailAndPassword: vi.fn(),
-  createUserWithEmailAndPassword: vi.fn(),
-  signOut: vi.fn(),
+  signInWithEmailAndPassword: vi.fn<() => void>(),
+  createUserWithEmailAndPassword: vi.fn<() => void>(),
+  signOut: vi.fn<() => void>(),
 }))
 
 import { authReady, friendlyAuthError, useAuth } from './useAuth'
