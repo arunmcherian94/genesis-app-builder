@@ -1,6 +1,6 @@
 # S3: HighLevel OAuth and connections
 
-**Status:** Draft. Built on provisional leans (6 Dec); every decision below was reviewed with the user on 7 Dec. Waiting for the user to set Approved. <!-- Draft → Approved (set by the user) → Done -->
+**Status:** Approved (by the user, 7 Dec). <!-- Draft → Approved (set by the user) → Done -->
 **Branch:** `feat/oauth` (stacked on `feat/auth`; the PR targets `main` after PR #3 merges)
 
 ## Goal
