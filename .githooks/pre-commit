@@ -31,7 +31,6 @@ generic-env-secret	^[[:space:]]*(export[[:space:]]+)?[A-Za-z0-9_]*(SECRET|TOKEN|
 EOF
 }
 
-# Added lines of the staged diff, as "file<TAB>line<TAB>text".
 # Added lines of the staged diff, split into two line-aligned files:
 #   $loc   "file:line" of each added line
 #   $text  the added line itself
@@ -40,9 +39,16 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 loc="$tmp/loc"
 text="$tmp/text"
-git diff --cached --no-color --unified=0 --diff-filter=ACMR | awk -v loc="$loc" -v text="$text" '
-  /^\+\+\+ / { file = substr($0, 7); next }
-  /^@@ /     { split($3, a, ","); line = substr(a[1], 2) + 0; next }
+# --no-ext-diff/--no-textconv: ignore user diff tools that would hide the real
+# lines; fixed a/ b/ prefixes so the path offset below is always right.
+# A "+++ " line is a file header only between "diff --git" and the first "@@"
+# (an added line starting with "++" also shows up as "+++ ...").
+git diff --cached --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
+  --unified=0 --diff-filter=ACMR | awk -v loc="$loc" -v text="$text" '
+  /^diff --git / { inhdr = 1; next }
+  inhdr && /^\+\+\+ / { file = substr($0, 7); next }
+  /^@@ /     { inhdr = 0; split($3, a, ","); line = substr(a[1], 2) + 0; next }
+  inhdr      { next }
   /^\+/      { print file ":" line > loc; print substr($0, 2) > text; line++ }
 '
 touch "$loc" "$text"
@@ -51,7 +57,8 @@ found=0
 while IFS=$'\t' read -r rule regex; do
   [ -z "$rule" ] && continue
   # grep -n prints the matching line numbers; map each back to file:line.
-  for n in $(grep -nE -- "$regex" "$text" | cut -d: -f1); do
+  # -a: treat the text as text even if a line has binary bytes.
+  for n in $(grep -anE -- "$regex" "$text" | cut -d: -f1); do
     echo "  BLOCKED  $(sed -n "${n}p" "$loc")  ($rule)"
     found=1
   done
