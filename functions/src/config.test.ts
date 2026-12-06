@@ -43,6 +43,7 @@ describe("loadConfig", () => {
       HL_REDIRECT_URI: "http://localhost:5000/v1/oauth/callback",
       OAUTH_STATE_TTL_SECONDS: "120",
       HL_MAX_CONNECTIONS_PER_USER: "3",
+      HL_API_VERSION: "2021-07-28",
     });
     expect(config.appBaseUrl).toBe("http://localhost:5173");
     expect(config.highLevel).toMatchObject({
@@ -51,7 +52,9 @@ describe("loadConfig", () => {
       redirectUri: "http://localhost:5000/v1/oauth/callback",
       stateTtlSeconds: 120,
       maxConnectionsPerUser: 3,
+      apiVersion: "2021-07-28",
     });
+    expect(loadConfig({}).highLevel.apiVersion).toBe("v3");
   });
 
   it("bounds the OAuth state lifetime and HighLevel timeout", () => {

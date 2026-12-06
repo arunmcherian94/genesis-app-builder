@@ -29,7 +29,7 @@ function fakeFetch(status: number, body: unknown) {
   );
 }
 
-const opts = (fetch: FetchFn) => ({ tokenUrl: TOKEN_URL, timeoutMs: 1000, fetch });
+const opts = (fetch: FetchFn) => ({ tokenUrl: TOKEN_URL, apiVersion: "v3", timeoutMs: 1000, fetch });
 
 async function errorOf(p: Promise<unknown>): Promise<HighLevelError> {
   const err: unknown = await p.catch((e: unknown) => e);
@@ -53,7 +53,7 @@ describe("token client", () => {
     const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(TOKEN_URL);
     expect(init.method).toBe("POST");
-    expect(init.headers).toMatchObject({ "Content-Type": "application/x-www-form-urlencoded" });
+    expect(init.headers).toMatchObject({ "Content-Type": "application/x-www-form-urlencoded", Version: "v3" });
     expect(Object.fromEntries(new URLSearchParams(String(init.body)))).toEqual({
       client_id: "cid",
       client_secret: "csecret",
@@ -67,7 +67,9 @@ describe("token client", () => {
   it("refreshes with grant_type=refresh_token", async () => {
     const fetch = fakeFetch(200, TOKEN_BODY);
     await refreshToken("rt-0", CREDS, opts(fetch));
-    const body = new URLSearchParams(String((fetch.mock.calls[0] as [string, RequestInit])[1].body));
+    const init = (fetch.mock.calls[0] as [string, RequestInit])[1];
+    expect(init.headers).toMatchObject({ Version: "v3" });
+    const body = new URLSearchParams(String(init.body));
     expect(body.get("grant_type")).toBe("refresh_token");
     expect(body.get("refresh_token")).toBe("rt-0");
   });
@@ -125,7 +127,7 @@ describe("token client", () => {
           );
         }),
     );
-    const err = await errorOf(exchangeCode("c", CREDS, { tokenUrl: TOKEN_URL, timeoutMs: 5, fetch: hang }));
+    const err = await errorOf(exchangeCode("c", CREDS, { ...opts(hang), timeoutMs: 5 }));
     expect(err.kind).toBe("upstream");
     expect(err.message).toMatch(/timed out/);
   });
@@ -134,7 +136,7 @@ describe("token client", () => {
 describe("getLocationName", () => {
   const lookup = (fetch: FetchFn) => ({
     apiBaseUrl: "https://hl.test",
-    apiVersion: "2021-07-28",
+    apiVersion: "v3",
     timeoutMs: 1000,
     fetch,
   });
@@ -144,7 +146,7 @@ describe("getLocationName", () => {
     expect(await getLocationName("at-1", "loc/1", lookup(fetch))).toBe("Test Location");
     const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://hl.test/locations/loc%2F1");
-    expect(init.headers).toMatchObject({ Authorization: "Bearer at-1", Version: "2021-07-28" });
+    expect(init.headers).toMatchObject({ Authorization: "Bearer at-1", Version: "v3" });
   });
 
   it("returns null on any failure", async () => {

@@ -30,6 +30,8 @@ export type FetchFn = typeof fetch;
 export interface TokenCallOptions {
   /** config.highLevel.tokenUrl */
   tokenUrl: string;
+  /** config.highLevel.apiVersion, sent as the `Version` header. */
+  apiVersion: string;
   /** config.highLevel.requestTimeoutMs */
   timeoutMs: number;
   /** Defaults to the global fetch; tests pass recorded responses. */
@@ -39,7 +41,7 @@ export interface TokenCallOptions {
 export interface LocationLookupOptions {
   /** config.highLevel.apiBaseUrl */
   apiBaseUrl: string;
-  /** config.highLevel.locationsApiVersion */
+  /** config.highLevel.apiVersion */
   apiVersion: string;
   timeoutMs: number;
   fetch?: FetchFn;
@@ -122,6 +124,7 @@ async function tokenRequest(
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "application/json",
+          Version: opts.apiVersion,
         },
         body: body.toString(),
         signal,

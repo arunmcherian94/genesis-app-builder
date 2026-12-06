@@ -150,7 +150,12 @@ export async function handleCallback(
     tokens = await exchangeCode(
       query.code,
       { clientId: secrets.clientId, clientSecret: secrets.clientSecret, redirectUri: config.redirectUri },
-      { tokenUrl: config.tokenUrl, timeoutMs: config.requestTimeoutMs, ...fetchOpt(deps) },
+      {
+        tokenUrl: config.tokenUrl,
+        apiVersion: config.apiVersion,
+        timeoutMs: config.requestTimeoutMs,
+        ...fetchOpt(deps),
+      },
     );
   } catch (err) {
     if (!(err instanceof HighLevelError)) throw err;
@@ -169,7 +174,7 @@ export async function handleCallback(
   // 5. Name is cosmetic; null when the lookup fails (S3 P5).
   const locationName = await getLocationName(tokens.accessToken, locationId, {
     apiBaseUrl: config.apiBaseUrl,
-    apiVersion: config.locationsApiVersion,
+    apiVersion: config.apiVersion,
     timeoutMs: config.requestTimeoutMs,
     ...fetchOpt(deps),
   });

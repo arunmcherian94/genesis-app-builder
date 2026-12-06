@@ -29,8 +29,8 @@ export interface HighLevelConfig {
   tokenUrl: string;
   /** Base URL of HighLevel's REST API. */
   apiBaseUrl: string;
-  /** `Version` header for the Locations API. */
-  locationsApiVersion: string;
+  /** `Version` header sent on every HighLevel call (token endpoint and REST API). */
+  apiVersion: string;
   /** Scopes requested on connect (sent space-separated). */
   scopes: string[];
   /** Redirect URI registered on the HighLevel app; must match exactly. */
@@ -92,9 +92,9 @@ export const DEFAULTS = {
     authorizeUrl: "https://marketplace.gohighlevel.com/oauth/chooselocation",
     tokenUrl: "https://services.leadconnectorhq.com/oauth/token",
     apiBaseUrl: "https://services.leadconnectorhq.com",
-    // To verify live (S3 P5): the docs page lists "v3"; 2021-07-28 is the
-    // long-standing Locations API version.
-    locationsApiVersion: "2021-07-28",
+    // HighLevel's reference pages for POST /oauth/token and
+    // GET /locations/{locationId} both document `Version: v3`.
+    apiVersion: "v3",
     // The 11 scopes registered on the HighLevel app (D29).
     scopes: [
       "contacts.readonly",
@@ -183,7 +183,7 @@ function readHighLevel(env: Env): HighLevelConfig {
     authorizeUrl: nonEmpty(env.HL_AUTHORIZE_URL) ?? d.authorizeUrl,
     tokenUrl: nonEmpty(env.HL_TOKEN_URL) ?? d.tokenUrl,
     apiBaseUrl: trimSlash(nonEmpty(env.HL_API_BASE_URL) ?? d.apiBaseUrl),
-    locationsApiVersion: nonEmpty(env.HL_LOCATIONS_API_VERSION) ?? d.locationsApiVersion,
+    apiVersion: nonEmpty(env.HL_API_VERSION) ?? d.apiVersion,
     scopes: wordList(env.HL_SCOPES) ?? [...d.scopes],
     redirectUri: nonEmpty(env.HL_REDIRECT_URI) ?? d.redirectUri,
     stateTtlSeconds: positiveInt(
