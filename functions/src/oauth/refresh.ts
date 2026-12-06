@@ -7,7 +7,7 @@
 // connection document, claimed in a Firestore transaction, lets exactly one
 // caller refresh; the others wait and pick up the new token.
 //
-// Flow of getAccessToken(uid, locationId):
+// Flow of getAccessToken(uid, locationId, requestId):
 //   1. Read hlConnections/{uid}_{locationId} (plain read; a transaction only
 //      when the lock looks claimable, re-checking everything inside it).
 //      - missing → not_connected; status needs_reconnect → reconnect_required
@@ -96,7 +96,8 @@ export interface TokenProviderOptions {
 }
 
 export interface TokenProvider {
-  getAccessToken(uid: string, locationId: string): Promise<string>;
+  /** `requestId` goes on every log line this call writes. */
+  getAccessToken(uid: string, locationId: string, requestId: string): Promise<string>;
 }
 
 const DEFAULT_WAIT_INITIAL_MS = 100;
@@ -228,10 +229,16 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
   }
 
   /** Refreshes as the lock holder. Returns the token, or null to re-read (rotated elsewhere). */
-  async function refreshAsHolder(uid: string, locationId: string, lockId: string, spent: string): Promise<string | null> {
+  async function refreshAsHolder(
+    requestId: string,
+    uid: string,
+    locationId: string,
+    lockId: string,
+    spent: string,
+  ): Promise<string | null> {
     const started = now();
     const logLine = (outcome: string, extra: Record<string, unknown> = {}): void =>
-      logger.info("hl.refresh", { uid, locationId, outcome, latencyMs: now() - started, ...extra });
+      logger.info("hl.refresh", { requestId, uid, locationId, outcome, latencyMs: now() - started, ...extra });
 
     let fresh: TokenSet;
     try {
@@ -252,7 +259,7 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
         // Our credentials, not the user's grant: keep the connection
         // `connected` (marking it broken would make every user reconnect
         // for an operator mistake) and log it as an error.
-        logger.error("hl.refresh", { uid, locationId, outcome: "client_rejected", latencyMs: now() - started });
+        logger.error("hl.refresh", { requestId, uid, locationId, outcome: "client_rejected", latencyMs: now() - started });
         throw new TokenError("misconfigured", "HighLevel rejected the app's client credentials");
       }
       // Only the error kind is logged: upstream messages are not trusted to be token-free.
@@ -265,19 +272,19 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
     return fresh.accessToken;
   }
 
-  async function getAccessToken(uid: string, locationId: string): Promise<string> {
+  async function getAccessToken(uid: string, locationId: string, requestId: string): Promise<string> {
     const deadline = now() + lockSeconds * 1000;
     let wait = waitInitialMs;
     for (;;) {
       const result = await claim(uid, locationId);
       if (result.type === "token") return result.accessToken;
       if (result.type === "claimed") {
-        const token = await refreshAsHolder(uid, locationId, result.lockId, result.refreshToken);
+        const token = await refreshAsHolder(requestId, uid, locationId, result.lockId, result.refreshToken);
         if (token !== null) return token;
         continue;
       }
       if (now() >= deadline) {
-        logger.warn("hl.refresh", { uid, locationId, outcome: "busy" });
+        logger.warn("hl.refresh", { requestId, uid, locationId, outcome: "busy" });
         throw new TokenError("busy", "Another request is refreshing this connection");
       }
       await sleep(wait);

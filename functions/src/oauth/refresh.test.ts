@@ -33,6 +33,7 @@ afterAll(async () => {
 // Each test uses its own uid, so no clearing is needed between tests.
 let uid: string;
 const LOC = "loc-1";
+const REQ = "req-1";
 let clock: number;
 let logs: { level: string; message: string; fields: unknown }[];
 
@@ -106,7 +107,7 @@ describe("getAccessToken", () => {
     await seed({ expiresAt: Timestamp.fromMillis(clock + HOUR) });
     const before = (await connRef().get()).updateTime;
     const refresh = vi.fn<RefreshFn>();
-    await expect(provider(refresh).getAccessToken(uid, LOC)).resolves.toBe("access-old");
+    await expect(provider(refresh).getAccessToken(uid, LOC, REQ)).resolves.toBe("access-old");
     expect(refresh).not.toHaveBeenCalled();
     expect((await connRef().get()).updateTime?.isEqual(before!)).toBe(true);
   });
@@ -114,14 +115,14 @@ describe("getAccessToken", () => {
   it("refreshes a token inside the skew window", async () => {
     await seed({ expiresAt: Timestamp.fromMillis(clock + (SKEW - 10) * 1000) });
     const refresh = vi.fn<RefreshFn>().mockResolvedValue(freshTokens());
-    await expect(provider(refresh).getAccessToken(uid, LOC)).resolves.toBe("access-new-1");
+    await expect(provider(refresh).getAccessToken(uid, LOC, REQ)).resolves.toBe("access-new-1");
     expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("expired → one refresh with the stored refresh token; new tokens persisted, lock cleared", async () => {
     await seed();
     const refresh = vi.fn<RefreshFn>().mockResolvedValue(freshTokens());
-    await expect(provider(refresh).getAccessToken(uid, LOC)).resolves.toBe("access-new-1");
+    await expect(provider(refresh).getAccessToken(uid, LOC, REQ)).resolves.toBe("access-new-1");
     expect(refresh).toHaveBeenCalledExactlyOnceWith("refresh-old");
     const c = (await connRef().get()).data()!;
     expect(c).toMatchObject({
@@ -143,7 +144,7 @@ describe("getAccessToken", () => {
       return freshTokens();
     });
     const p = provider(refresh);
-    const results = await Promise.all([p.getAccessToken(uid, LOC), p.getAccessToken(uid, LOC)]);
+    const results = await Promise.all([p.getAccessToken(uid, LOC, REQ), p.getAccessToken(uid, LOC, REQ)]);
     expect(results).toEqual(["access-new-1", "access-new-1"]);
     expect(refresh).toHaveBeenCalledOnce();
   });
@@ -155,9 +156,9 @@ describe("getAccessToken", () => {
       return freshTokens();
     });
     const results = await Promise.all([
-      provider(refresh).getAccessToken(uid, LOC),
-      provider(refresh).getAccessToken(uid, LOC),
-      provider(refresh).getAccessToken(uid, LOC),
+      provider(refresh).getAccessToken(uid, LOC, REQ),
+      provider(refresh).getAccessToken(uid, LOC, REQ),
+      provider(refresh).getAccessToken(uid, LOC, REQ),
     ]);
     expect(results).toEqual(["access-new-1", "access-new-1", "access-new-1"]);
     expect(refresh).toHaveBeenCalledOnce();
@@ -166,18 +167,18 @@ describe("getAccessToken", () => {
   it("invalid_grant → both documents needs_reconnect, lock cleared, reconnect_required", async () => {
     await seed();
     const refresh = vi.fn<RefreshFn>().mockRejectedValue(Object.assign(new Error("bad"), { kind: "invalid_grant" }));
-    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC))).toBe("reconnect_required");
+    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC, REQ))).toBe("reconnect_required");
     expect((await connRef().get()).data()).toMatchObject({ status: "needs_reconnect", refreshLockId: null, refreshLockUntil: null });
     expect((await locRef().get()).data()).toMatchObject({ status: "needs_reconnect", schemaVersion: 1 });
     // Later calls fail fast without calling HighLevel.
-    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC))).toBe("reconnect_required");
+    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC, REQ))).toBe("reconnect_required");
     expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("transient error → lock released, still connected, upstream error, no retry", async () => {
     await seed();
     const refresh = vi.fn<RefreshFn>().mockRejectedValue(Object.assign(new Error("503"), { kind: "upstream" }));
-    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC))).toBe("upstream");
+    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC, REQ))).toBe("upstream");
     expect(refresh).toHaveBeenCalledOnce();
     expect((await connRef().get()).data()).toMatchObject({
       status: "connected",
@@ -191,7 +192,7 @@ describe("getAccessToken", () => {
   it("invalid_client → configuration error: still connected, lock released, error logged, misconfigured", async () => {
     await seed();
     const refresh = vi.fn<RefreshFn>().mockRejectedValue(Object.assign(new Error("401"), { kind: "invalid_client" }));
-    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC))).toBe("misconfigured");
+    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC, REQ))).toBe("misconfigured");
     expect(refresh).toHaveBeenCalledOnce();
     expect((await connRef().get()).data()).toMatchObject({
       status: "connected",
@@ -206,25 +207,25 @@ describe("getAccessToken", () => {
   it("an error without a kind counts as transient", async () => {
     await seed();
     const refresh = vi.fn<RefreshFn>().mockRejectedValue(new TypeError("fetch failed"));
-    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC))).toBe("upstream");
+    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC, REQ))).toBe("upstream");
     expect((await connRef().get()).data()).toMatchObject({ status: "connected" });
   });
 
   it("missing connection → not_connected", async () => {
-    expect(await kindOf(provider(vi.fn<RefreshFn>()).getAccessToken(uid, LOC))).toBe("not_connected");
+    expect(await kindOf(provider(vi.fn<RefreshFn>()).getAccessToken(uid, LOC, REQ))).toBe("not_connected");
   });
 
   it("needs_reconnect connection → reconnect_required even if the token looks valid", async () => {
     await seed({ status: "needs_reconnect", expiresAt: Timestamp.fromMillis(clock + HOUR) });
     const refresh = vi.fn<RefreshFn>();
-    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC))).toBe("reconnect_required");
+    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC, REQ))).toBe("reconnect_required");
     expect(refresh).not.toHaveBeenCalled();
   });
 
   it("a stale lock from a crashed holder is taken over", async () => {
     await seed({ refreshLockUntil: Timestamp.fromMillis(clock - 1), refreshLockId: "crashed-holder" });
     const refresh = vi.fn<RefreshFn>().mockResolvedValue(freshTokens());
-    await expect(provider(refresh).getAccessToken(uid, LOC)).resolves.toBe("access-new-1");
+    await expect(provider(refresh).getAccessToken(uid, LOC, REQ)).resolves.toBe("access-new-1");
     expect(refresh).toHaveBeenCalledOnce();
     expect((await connRef().get()).data()).toMatchObject({ refreshLockId: null, refreshLockUntil: null });
   });
@@ -236,7 +237,7 @@ describe("getAccessToken", () => {
     const sleep = async (ms: number) => {
       clock += ms;
     };
-    expect(await kindOf(provider(refresh, { sleep }).getAccessToken(uid, LOC))).toBe("busy");
+    expect(await kindOf(provider(refresh, { sleep }).getAccessToken(uid, LOC, REQ))).toBe("busy");
     expect(refresh).not.toHaveBeenCalled();
     expect((await connRef().get()).data()).toMatchObject({ refreshLockId: "other" });
   });
@@ -248,7 +249,7 @@ describe("getAccessToken", () => {
       await connRef().update({ refreshLockId: "other", refreshLockUntil: Timestamp.fromMillis(clock + 10_000) });
       return freshTokens();
     };
-    await expect(provider(refresh).getAccessToken(uid, LOC)).resolves.toBe("access-new-1");
+    await expect(provider(refresh).getAccessToken(uid, LOC, REQ)).resolves.toBe("access-new-1");
     expect((await connRef().get()).data()).toMatchObject({
       accessToken: "access-new-1",
       refreshToken: "refresh-new-1",
@@ -263,7 +264,7 @@ describe("getAccessToken", () => {
       await connRef().update({ accessToken: "access-reconnect", refreshToken: "refresh-reconnect" });
       return freshTokens();
     };
-    await expect(provider(refresh).getAccessToken(uid, LOC)).resolves.toBe("access-new-1");
+    await expect(provider(refresh).getAccessToken(uid, LOC, REQ)).resolves.toBe("access-new-1");
     expect((await connRef().get()).data()).toMatchObject({ accessToken: "access-reconnect", refreshToken: "refresh-reconnect" });
     expect(logs.at(-1)?.fields).toMatchObject({ outcome: "refreshed_superseded" });
   });
@@ -278,7 +279,7 @@ describe("getAccessToken", () => {
       });
       throw Object.assign(new Error("used"), { kind: "invalid_grant" });
     };
-    await expect(provider(refresh).getAccessToken(uid, LOC)).resolves.toBe("access-rotated");
+    await expect(provider(refresh).getAccessToken(uid, LOC, REQ)).resolves.toBe("access-rotated");
     expect((await connRef().get()).data()).toMatchObject({ status: "connected", refreshLockId: null });
     expect((await locRef().get()).data()).toMatchObject({ status: "connected" });
   });
@@ -286,20 +287,21 @@ describe("getAccessToken", () => {
   it("logs one line per refresh attempt with uid, locationId, outcome, latency, and no tokens", async () => {
     await seed();
     const ok = provider(vi.fn<RefreshFn>().mockResolvedValue(freshTokens()));
-    await ok.getAccessToken(uid, LOC);
+    await ok.getAccessToken(uid, LOC, REQ);
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ message: "hl.refresh", fields: { uid, locationId: LOC, outcome: "refreshed" } });
+    expect(logs[0]).toMatchObject({ message: "hl.refresh", fields: { requestId: REQ, uid, locationId: LOC, outcome: "refreshed" } });
     expect(typeof (logs[0]!.fields as { latencyMs: unknown }).latencyMs).toBe("number");
 
     // Failure paths too; the upstream error message itself carries a token.
     await connRef().update({ expiresAt: Timestamp.fromMillis(clock - 1) });
     const leaky = Object.assign(new Error("refresh-new-1 rejected"), { kind: "upstream" });
-    await provider(vi.fn<RefreshFn>().mockRejectedValue(leaky)).getAccessToken(uid, LOC).catch(() => undefined);
+    await provider(vi.fn<RefreshFn>().mockRejectedValue(leaky)).getAccessToken(uid, LOC, REQ).catch(() => undefined);
     await provider(vi.fn<RefreshFn>().mockRejectedValue(Object.assign(leaky, { kind: "invalid_grant" })))
-      .getAccessToken(uid, LOC)
+      .getAccessToken(uid, LOC, REQ)
       .catch(() => undefined);
 
     expect(logs.map((l) => (l.fields as { outcome: string }).outcome)).toEqual(["refreshed", "upstream_error", "invalid_grant"]);
+    expect(logs.every((l) => (l.fields as { requestId?: string }).requestId === REQ)).toBe(true);
     const text = JSON.stringify(logs);
     for (const secret of ["access-old", "refresh-old", "access-new-1", "refresh-new-1"]) {
       expect(text).not.toContain(secret);
