@@ -5,21 +5,19 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { readCallbackResult, useConnect } from '@/composables/useConnect'
+import { connectedMessage, readCallbackResult, useConnect } from '@/composables/useConnect'
 import { useLocations } from '@/composables/useLocations'
 
-const { locations, loading, error } = useLocations()
+const { locations, loading, error, retry } = useLocations()
 const { connect, pending, error: connectError } = useConnect()
 
 // Read once when the card appears; this also removes the params from the URL.
 const result = ref(readCallbackResult(useRoute(), useRouter()))
 
-const successMessage = computed(() => {
-  if (result.value?.type !== 'connected') return null
-  const id = result.value.locationId
-  const match = locations.value.find((l) => l.locationId === id)
-  return `Connected: ${match?.locationName ?? id}`
-})
+// Named only for a sub-account that is really in the list, so a crafted link shows nothing.
+const successMessage = computed(() =>
+  connectedMessage(result.value, locations.value, loading.value),
+)
 </script>
 
 <template>
@@ -39,9 +37,14 @@ const successMessage = computed(() => {
         <AlertDescription>{{ connectError }}</AlertDescription>
       </Alert>
 
-      <p v-if="loading" class="text-muted-foreground text-sm">Loading sub-accounts...</p>
+      <p v-if="loading" class="text-muted-foreground text-sm" role="status">
+        Loading sub-accounts...
+      </p>
       <Alert v-else-if="error" variant="destructive" role="alert">
-        <AlertDescription>{{ error }}</AlertDescription>
+        <AlertDescription class="flex flex-wrap items-center gap-3">
+          {{ error }}
+          <Button size="sm" variant="outline" @click="retry">Try again</Button>
+        </AlertDescription>
       </Alert>
       <div v-else-if="locations.length === 0">
         <p class="font-medium">Not connected</p>
@@ -50,7 +53,7 @@ const successMessage = computed(() => {
           calendars.
         </p>
       </div>
-      <ul v-else class="flex flex-col gap-3">
+      <ul v-else class="flex flex-col gap-3" aria-label="Connected sub-accounts">
         <li
           v-for="l in locations"
           :key="l.locationId"
@@ -72,7 +75,9 @@ const successMessage = computed(() => {
       </ul>
 
       <div>
-        <Button :disabled="pending" @click="connect">Connect a sub-account</Button>
+        <Button :disabled="pending" :aria-busy="pending" @click="connect">
+          {{ pending ? 'Opening HighLevel...' : 'Connect a sub-account' }}
+        </Button>
       </div>
     </CardContent>
   </Card>
