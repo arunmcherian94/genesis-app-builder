@@ -1,0 +1,50 @@
+# --- Private notes and local Claude Code context (never committed) ---
+.notes/
+CLAUDE.local.md
+.claude/settings.local.json
+
+# --- Environment files: secrets live here locally ---
+# .env.example is the only one that is committed (names only, no secrets).
+.env
+.env.*
+!.env.example
+*.local
+
+# --- Service-account / admin credentials ---
+*-firebase-adminsdk-*.json
+service-account*.json
+
+# --- Firebase: emulator data, deploy cache, debug logs ---
+.firebase/
+emulator-data/
+firebase-export-*/
+*-debug.log
+firebase-debug.*.log
+
+# --- Dependencies ---
+node_modules/
+
+# --- Build output ---
+dist/
+functions/lib/
+
+# --- Test coverage ---
+coverage/
+.nyc_output/
+
+# --- Logs ---
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- OS files ---
+.DS_Store
+Thumbs.db
+
+# --- Editor files ---
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
