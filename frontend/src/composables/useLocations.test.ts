@@ -97,4 +97,14 @@ describe('useLocations', () => {
     expect(api.error.value).not.toMatch(/permission/)
     expect(api.loading.value).toBe(false)
   })
+
+  it('retry listens again after a failure', () => {
+    const { api } = mount()
+    subs[0]!.fail(new Error('unavailable'))
+    api.retry()
+    expect(subs).toHaveLength(2)
+    expect(subs[1]!.path).toBe('users/u1/locations')
+    expect(api.error.value).toBeNull()
+    expect(api.loading.value).toBe(true)
+  })
 })

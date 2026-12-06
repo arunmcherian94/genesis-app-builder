@@ -39,47 +39,50 @@ export function useLocations() {
     unsubscribe = null
   }
 
-  watch(
-    () => user.value?.uid ?? null,
-    (uid) => {
-      stop()
-      locations.value = []
-      error.value = null
-      if (!uid) {
+  function subscribe(uid: string | null) {
+    stop()
+    locations.value = []
+    error.value = null
+    if (!uid) {
+      loading.value = false
+      return
+    }
+    loading.value = true
+    unsubscribe = onSnapshot(
+      collection(db, 'users', uid, 'locations'),
+      (snap) => {
+        locations.value = snap.docs
+          .map((d) => {
+            const data = d.data()
+            return {
+              locationId: d.id,
+              locationName: typeof data.locationName === 'string' ? data.locationName : null,
+              status: toStatus(data.status),
+              connectedAt: toDate(data.connectedAt),
+            }
+          })
+          .sort((a, b) =>
+            (a.locationName ?? a.locationId).localeCompare(b.locationName ?? b.locationId),
+          )
         loading.value = false
-        return
-      }
-      loading.value = true
-      unsubscribe = onSnapshot(
-        collection(db, 'users', uid, 'locations'),
-        (snap) => {
-          locations.value = snap.docs
-            .map((d) => {
-              const data = d.data()
-              return {
-                locationId: d.id,
-                locationName: typeof data.locationName === 'string' ? data.locationName : null,
-                status: toStatus(data.status),
-                connectedAt: toDate(data.connectedAt),
-              }
-            })
-            .sort((a, b) =>
-              (a.locationName ?? a.locationId).localeCompare(b.locationName ?? b.locationId),
-            )
-          loading.value = false
-          error.value = null
-        },
-        () => {
-          // Never show the raw Firestore message.
-          error.value = 'Could not load your sub-accounts. Refresh the page to try again.'
-          loading.value = false
-        },
-      )
-    },
-    { immediate: true },
-  )
+        error.value = null
+      },
+      () => {
+        // Never show the raw Firestore message.
+        error.value = 'Could not load your sub-accounts.'
+        loading.value = false
+      },
+    )
+  }
+
+  watch(() => user.value?.uid ?? null, subscribe, { immediate: true })
+
+  /** Listens again after an error (a Firestore listener stops for good once it fails). */
+  function retry() {
+    subscribe(user.value?.uid ?? null)
+  }
 
   onScopeDispose(stop)
 
-  return { locations: readonly(locations), loading, error }
+  return { locations: readonly(locations), loading, error, retry }
 }
