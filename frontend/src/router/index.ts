@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { authReady, useAuth } from '@/composables/useAuth'
+import { authReady } from '@/composables/useAuth'
+import { auth } from '@/lib/firebase'
 import { createAuthGuard } from './guard'
 
 declare module 'vue-router' {
@@ -33,7 +34,8 @@ const router = createRouter({
   ],
 })
 
-const { user } = useAuth()
-router.beforeEach(createAuthGuard({ authReady, isSignedIn: () => user.value !== null }))
+// Firebase sets auth.currentUser before a sign-in promise resolves; our reactive `user` is only
+// set later in the listener callback, so reading it here could bounce a fresh sign-in to /login.
+router.beforeEach(createAuthGuard({ authReady, isSignedIn: () => auth.currentUser !== null }))
 
 export default router
