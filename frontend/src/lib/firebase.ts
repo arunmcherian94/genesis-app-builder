@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth } from 'firebase/auth'
-import { authEmulatorUrl, firebaseConfig } from '@/config'
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore'
+import { authEmulatorUrl, firebaseConfig, firestoreEmulatorHost } from '@/config'
 
 const app = initializeApp(firebaseConfig)
 
@@ -10,4 +11,12 @@ export const auth = getAuth(app)
 
 if (authEmulatorUrl) {
   connectAuthEmulator(auth, authEmulatorUrl, { disableWarnings: true })
+}
+
+// The browser only reads Firestore (live listeners); every write goes through the API.
+export const db = getFirestore(app)
+
+if (firestoreEmulatorHost) {
+  const [host = '127.0.0.1', port = '8080'] = firestoreEmulatorHost.split(':')
+  connectFirestoreEmulator(db, host, Number(port))
 }

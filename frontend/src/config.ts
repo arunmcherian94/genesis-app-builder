@@ -7,6 +7,7 @@ const DEFAULT_PROD_API_BASE_URL =
   'https://asia-south1-genesis-app-builder-989e5.cloudfunctions.net/api'
 const DEFAULT_API_TIMEOUT_MS = 10_000
 const DEFAULT_DEV_AUTH_EMULATOR_URL = 'http://127.0.0.1:9099'
+const DEFAULT_DEV_FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
 
 function positiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw)
@@ -42,3 +43,13 @@ function resolveAuthEmulatorUrl(): string | null {
 }
 
 export const authEmulatorUrl: string | null = resolveAuthEmulatorUrl()
+
+// Firestore emulator as `host:port`: dev builds only. `off` disables it.
+function resolveFirestoreEmulatorHost(): string | null {
+  if (!import.meta.env.DEV) return null
+  const raw = import.meta.env.VITE_FIRESTORE_EMULATOR_HOST
+  if (raw === 'off') return null
+  return raw || DEFAULT_DEV_FIRESTORE_EMULATOR_HOST
+}
+
+export const firestoreEmulatorHost: string | null = resolveFirestoreEmulatorHost()

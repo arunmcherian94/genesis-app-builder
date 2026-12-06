@@ -14,6 +14,8 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string
   /** Auth emulator URL in dev (default http://127.0.0.1:9099); `off` disables it. */
   readonly VITE_AUTH_EMULATOR_URL?: string
+  /** Firestore emulator as host:port in dev (default 127.0.0.1:8080); `off` disables it. */
+  readonly VITE_FIRESTORE_EMULATOR_HOST?: string
 }
 
 interface ImportMeta {
