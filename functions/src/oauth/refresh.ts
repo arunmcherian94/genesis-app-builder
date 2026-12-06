@@ -93,6 +93,8 @@ export interface TokenProviderOptions {
   waitInitialMs?: number;
   /** Wait cap; the wait doubles from waitInitialMs up to this. */
   waitMaxMs?: number;
+  /** Random source in [0, 1) for wait jitter (tests pin it). */
+  random?: () => number;
 }
 
 export interface TokenProvider {
@@ -135,6 +137,7 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
   const logger = opts.logger ?? log;
   const waitInitialMs = opts.waitInitialMs ?? DEFAULT_WAIT_INITIAL_MS;
   const waitMaxMs = opts.waitMaxMs ?? DEFAULT_WAIT_MAX_MS;
+  const random = opts.random ?? Math.random;
 
   const isValid = (c: ConnectionDoc): boolean => c.expiresAt.toMillis() - skewSeconds * 1000 > now();
 
@@ -287,7 +290,9 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
         logger.warn("hl.refresh", { requestId, uid, locationId, outcome: "busy" });
         throw new TokenError("busy", "Another request is refreshing this connection");
       }
-      await sleep(wait);
+      // Equal jitter (half fixed, half random): waiters on one connection
+      // spread out instead of re-reading in lockstep.
+      await sleep(wait / 2 + random() * (wait / 2));
       wait = Math.min(wait * 2, waitMaxMs);
     }
   }

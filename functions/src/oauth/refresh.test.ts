@@ -242,6 +242,25 @@ describe("getAccessToken", () => {
     expect((await connRef().get()).data()).toMatchObject({ refreshLockId: "other" });
   });
 
+  it("waits are jittered between half and the full backoff step", async () => {
+    for (const [r, first] of [
+      [0, 10],
+      [0.5, 15],
+    ] as const) {
+      // A lock that outlives the whole wait, so the caller only ever sleeps.
+      await seed({ refreshLockUntil: Timestamp.fromMillis(clock + LOCK * 1000 + 5000), refreshLockId: "other" });
+      const waits: number[] = [];
+      const sleep = async (ms: number) => {
+        waits.push(ms);
+        clock += 10_000; // end the wait quickly
+      };
+      await provider(vi.fn<RefreshFn>(), { sleep, random: () => r }).getAccessToken(uid, LOC, REQ).catch(() => undefined);
+      // waitInitialMs is 20: the first sleep is 10 + r × 10, then the step doubles.
+      expect(waits[0]).toBe(first);
+      expect(waits[1]).toBe(first * 2);
+    }
+  });
+
   it("lock taken over mid-refresh but token not rotated → still writes ours, leaves the other lock", async () => {
     await seed();
     const refresh: RefreshFn = async () => {
