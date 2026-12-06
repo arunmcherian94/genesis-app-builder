@@ -59,6 +59,8 @@ export type HighLevelErrorKind = "invalid_client" | "invalid_grant" | "upstream"
 
 /** OAuth `error` codes (RFC 6749 §5.2) that mean our client credentials are at fault. */
 const CLIENT_ERROR_CODES = new Set(["invalid_client", "unauthorized_client"]);
+/** HighLevel's description for a wrong client ID or secret (live: "Invalid client credentials!"). */
+const CLIENT_DETAIL_RE = /client credentials/i;
 
 /** The OAuth `error` code of a token-endpoint error body, if it has one. */
 function oauthErrorCode(text: string): string | undefined {
@@ -71,15 +73,37 @@ function oauthErrorCode(text: string): string | undefined {
   }
 }
 
+/** Longest HighLevel error description kept for logs. */
+const MAX_HL_DETAIL_LENGTH = 120;
+
+/**
+ * HighLevel's own explanation of a rejected token request (`error_description`, e.g.
+ * "Authorization code not found"), for logs. Its `error` field is not standard OAuth
+ * ("UnAuthorized!" for every 401, seen live), so the description is what tells failures apart.
+ * It never carries tokens or the code; truncated anyway.
+ */
+function oauthErrorDescription(text: string): string | undefined {
+  try {
+    const json = JSON.parse(text) as { error_description?: unknown; message?: unknown } | null;
+    const d = json?.error_description ?? json?.message;
+    return typeof d === "string" ? d.slice(0, MAX_HL_DETAIL_LENGTH) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class HighLevelError extends Error {
   readonly kind: HighLevelErrorKind;
   readonly status: number | undefined;
+  /** HighLevel's error description, when it sent one (safe to log). */
+  readonly hlDetail: string | undefined;
 
-  constructor(kind: HighLevelErrorKind, message: string, status?: number) {
+  constructor(kind: HighLevelErrorKind, message: string, status?: number, hlDetail?: string) {
     super(message);
     this.name = "HighLevelError";
     this.kind = kind;
     this.status = status;
+    this.hlDetail = hlDetail;
   }
 }
 
@@ -138,11 +162,13 @@ async function tokenRequest(
 
   if (status === 400 || status === 401) {
     const code = oauthErrorCode(text);
-    if (code !== undefined && CLIENT_ERROR_CODES.has(code)) {
-      // The code is one of two fixed strings, so it is safe in the message.
-      throw new HighLevelError("invalid_client", `token request rejected: ${code} (${status})`, status);
+    const detail = oauthErrorDescription(text);
+    // HighLevel sends `error: "UnAuthorized!"` for every rejection (seen live, 7 Dec), so its
+    // description is what identifies our own bad credentials ("Invalid client credentials!").
+    if ((code !== undefined && CLIENT_ERROR_CODES.has(code)) || CLIENT_DETAIL_RE.test(detail ?? "")) {
+      throw new HighLevelError("invalid_client", `token request rejected (${status})`, status, detail);
     }
-    throw new HighLevelError("invalid_grant", `token request rejected (${status})`, status);
+    throw new HighLevelError("invalid_grant", `token request rejected (${status})`, status, detail);
   }
   if (status < 200 || status >= 300) {
     throw new HighLevelError("upstream", `token request failed (${status})`, status);

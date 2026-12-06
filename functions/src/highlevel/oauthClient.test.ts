@@ -106,6 +106,14 @@ describe("token client", () => {
         expect(err.message).not.toContain("leak");
       }
     }
+    // HighLevel's real shape (seen live): every rejection is "UnAuthorized!", told apart by the description.
+    const hl = (d: string) => fakeFetch(401, { error: "UnAuthorized!", error_description: d });
+    const wrongSecret = await errorOf(refreshToken("r", CREDS, opts(hl("Invalid client credentials!"))));
+    expect(wrongSecret.kind).toBe("invalid_client");
+    expect(wrongSecret.hlDetail).toBe("Invalid client credentials!");
+    const deadToken = await errorOf(refreshToken("r", CREDS, opts(hl("Invalid refresh token"))));
+    expect(deadToken.kind).toBe("invalid_grant");
+    expect(deadToken.hlDetail).toBe("Invalid refresh token");
     // Any other 400/401 body (other code, no code, not JSON) stays invalid_grant.
     for (const body of [{ error: "invalid_request" }, {}, "not json", { error: 7 }]) {
       const err = await errorOf(refreshToken("r", CREDS, opts(fakeFetch(400, body))));

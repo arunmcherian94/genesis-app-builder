@@ -145,10 +145,17 @@ export async function handleCallback(
     if (!(err instanceof HighLevelError)) throw err;
     if (err.kind === "invalid_client") {
       // Our client credentials, not the user: an operator problem, so error level.
-      logger.error("oauth", { ...base, outcome: "exchange_failed", uid, reason: err.kind, hlStatus: err.status });
+      logger.error("oauth", {
+        ...base,
+        outcome: "exchange_failed",
+        uid,
+        reason: err.kind,
+        hlStatus: err.status,
+        hlDetail: err.hlDetail,
+      });
       return { ok: false, kind: "exchange_failed" };
     }
-    return fail("exchange_failed", { uid, reason: err.kind, hlStatus: err.status });
+    return fail("exchange_failed", { uid, reason: err.kind, hlStatus: err.status, hlDetail: err.hlDetail });
   }
 
   // 4. A project needs a sub-account token (S3 P6).
