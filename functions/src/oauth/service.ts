@@ -47,8 +47,7 @@ export type ConnectErrorKind =
   | "limit_reached"
   | "exchange_failed";
 
-export type CallbackOutcome =
-  { ok: true; locationId: string } | { ok: false; kind: ConnectErrorKind };
+export type CallbackOutcome = { ok: true; locationId: string } | { ok: false; kind: ConnectErrorKind };
 
 export interface CallbackQuery {
   code?: string | undefined;
@@ -73,25 +72,16 @@ const LOCATION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 /** Start and callback fail closed when a client credential is missing. */
 function loadSecrets(deps: OAuthDeps): OAuthSecrets {
   const s = deps.secrets();
-  if (!s.clientId || !s.clientSecret)
-    throw new Error("OAuth secrets are missing");
+  if (!s.clientId || !s.clientSecret) throw new Error("OAuth secrets are missing");
   return s;
 }
 
-export async function startOAuth(
-  ctx: OAuthContext,
-  uid: string,
-  requestId: string,
-): Promise<StartResult> {
+export async function startOAuth(ctx: OAuthContext, uid: string, requestId: string): Promise<StartResult> {
   const { config, deps } = ctx;
   const nowMs = (deps.now ?? Date.now)();
   const secrets = loadSecrets(deps);
   const state = newState();
-  await deps.repo.createState(
-    hashState(state),
-    uid,
-    nowMs + config.stateTtlSeconds * 1000,
-  );
+  await deps.repo.createState(hashState(state), uid, nowMs + config.stateTtlSeconds * 1000);
 
   const url = new URL(config.authorizeUrl);
   url.search = new URLSearchParams({
@@ -114,10 +104,7 @@ export async function handleCallback(
   const { config, deps, logger } = ctx;
   const nowMs = (deps.now ?? Date.now)();
   const base = { requestId, step: "callback" };
-  const fail = (
-    kind: ConnectErrorKind,
-    fields: Record<string, unknown> = {},
-  ): CallbackOutcome => {
+  const fail = (kind: ConnectErrorKind, fields: Record<string, unknown> = {}): CallbackOutcome => {
     logger.warn("oauth", { ...base, outcome: kind, ...fields });
     return { ok: false, kind };
   };
@@ -125,9 +112,7 @@ export async function handleCallback(
   // 1. The user said no on HighLevel's screen, or there is nothing to exchange.
   // HighLevel's `error` value is not logged: it is free text from a URL.
   if (query.error !== undefined || !query.code) {
-    return fail("denied", {
-      reason: query.error !== undefined ? "error_param" : "no_code",
-    });
+    return fail("denied", { reason: query.error !== undefined ? "error_param" : "no_code" });
   }
 
   // 2. The state must be present and exactly equal the browser's cookie
@@ -138,9 +123,7 @@ export async function handleCallback(
   const secrets = loadSecrets(deps);
   if (!query.state) return fail("invalid_state", { reason: "no_state" });
   if (!cookieMatchesState(query.cookie, query.state)) {
-    return fail("browser_mismatch", {
-      reason: query.cookie ? "cookie_mismatch" : "no_cookie",
-    });
+    return fail("browser_mismatch", { reason: query.cookie ? "cookie_mismatch" : "no_cookie" });
   }
   const uid = await deps.repo.consumeState(hashState(query.state), nowMs);
   if (uid === null) return fail("invalid_state", { reason: "state_rejected" });
@@ -150,11 +133,7 @@ export async function handleCallback(
   try {
     tokens = await exchangeCode(
       query.code,
-      {
-        clientId: secrets.clientId,
-        clientSecret: secrets.clientSecret,
-        redirectUri: config.redirectUri,
-      },
+      { clientId: secrets.clientId, clientSecret: secrets.clientSecret, redirectUri: config.redirectUri },
       {
         tokenUrl: config.tokenUrl,
         apiVersion: config.apiVersion,
@@ -166,20 +145,10 @@ export async function handleCallback(
     if (!(err instanceof HighLevelError)) throw err;
     if (err.kind === "invalid_client") {
       // Our client credentials, not the user: an operator problem, so error level.
-      logger.error("oauth", {
-        ...base,
-        outcome: "exchange_failed",
-        uid,
-        reason: err.kind,
-        hlStatus: err.status,
-      });
+      logger.error("oauth", { ...base, outcome: "exchange_failed", uid, reason: err.kind, hlStatus: err.status });
       return { ok: false, kind: "exchange_failed" };
     }
-    return fail("exchange_failed", {
-      uid,
-      reason: err.kind,
-      hlStatus: err.status,
-    });
+    return fail("exchange_failed", { uid, reason: err.kind, hlStatus: err.status });
   }
 
   // 4. A project needs a sub-account token (S3 P6).
@@ -215,20 +184,10 @@ export async function handleCallback(
     nowMs,
   );
   if (saved === "limit_reached") {
-    return fail("limit_reached", {
-      uid,
-      locationId,
-      max: config.maxConnectionsPerUser,
-    });
+    return fail("limit_reached", { uid, locationId, max: config.maxConnectionsPerUser });
   }
 
-  logger.info("oauth", {
-    ...base,
-    outcome: "connected",
-    uid,
-    locationId,
-    named: locationName !== null,
-  });
+  logger.info("oauth", { ...base, outcome: "connected", uid, locationId, named: locationName !== null });
   return { ok: true, locationId };
 }
 
