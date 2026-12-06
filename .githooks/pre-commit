@@ -32,22 +32,29 @@ EOF
 }
 
 # Added lines of the staged diff, as "file<TAB>line<TAB>text".
-added_lines=$(git diff --cached --no-color --unified=0 --diff-filter=ACMR | awk '
+# Added lines of the staged diff, split into two line-aligned files:
+#   $loc   "file:line" of each added line
+#   $text  the added line itself
+# so each rule is one grep over all lines (a per-line loop took minutes on lockfiles).
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+loc="$tmp/loc"
+text="$tmp/text"
+git diff --cached --no-color --unified=0 --diff-filter=ACMR | awk -v loc="$loc" -v text="$text" '
   /^\+\+\+ / { file = substr($0, 7); next }
   /^@@ /     { split($3, a, ","); line = substr(a[1], 2) + 0; next }
-  /^\+/      { print file "\t" line "\t" substr($0, 2); line++ }
-')
+  /^\+/      { print file ":" line > loc; print substr($0, 2) > text; line++ }
+'
+touch "$loc" "$text"
 
 found=0
 while IFS=$'\t' read -r rule regex; do
   [ -z "$rule" ] && continue
-  while IFS=$'\t' read -r file line text; do
-    [ -z "$file" ] && continue
-    if printf '%s\n' "$text" | grep -Eq -- "$regex"; then
-      echo "  BLOCKED  $file:$line  ($rule)"
-      found=1
-    fi
-  done <<< "$added_lines"
+  # grep -n prints the matching line numbers; map each back to file:line.
+  for n in $(grep -nE -- "$regex" "$text" | cut -d: -f1); do
+    echo "  BLOCKED  $(sed -n "${n}p" "$loc")  ($rule)"
+    found=1
+  done
 done < <(rules)
 
 if [ "$found" -ne 0 ]; then
