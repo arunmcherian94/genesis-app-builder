@@ -167,6 +167,16 @@ describe('callback result', () => {
     expect(replace).toHaveBeenCalledWith({ query: { keep: 'me' } })
   })
 
+  it('keeps the binding cookie on browser_mismatch', () => {
+    const replace = vi.fn<(to: unknown) => Promise<void>>()
+    const route = {
+      query: { connectError: 'browser_mismatch' },
+    } as unknown as RouteLocationNormalizedLoaded
+    const setCookie = vi.fn<(c: string) => void>()
+    expect(readCallbackResult(route, { replace }, setCookie)?.type).toBe('error')
+    expect(setCookie).not.toHaveBeenCalled()
+  })
+
   it('does not touch the router when there is no result', () => {
     const replace = vi.fn<(to: unknown) => Promise<void>>()
     const route = { query: { keep: 'me' } } as unknown as RouteLocationNormalizedLoaded

@@ -46,8 +46,11 @@ export function readCallbackResult(
 ): CallbackResult | null {
   const result = parseCallbackResult(route.query)
   if (!result) return null
-  // The flow is over (success or failure): the binding cookie has done its job.
-  setCookie(`${BINDING_COOKIE}=; Path=${BINDING_COOKIE_PATH}; Max-Age=0; SameSite=Lax; Secure`)
+  // The flow is over, so the binding cookie has done its job. Not on browser_mismatch: then the
+  // cookie belongs to this browser's own connect, which may still finish (the server does the same).
+  if (route.query.connectError !== 'browser_mismatch') {
+    setCookie(`${BINDING_COOKIE}=; Path=${BINDING_COOKIE_PATH}; Max-Age=0; SameSite=Lax; Secure`)
+  }
   const { connected: _connected, connectError: _connectError, ...rest } = route.query
   void router.replace({ query: rest })
   return result
