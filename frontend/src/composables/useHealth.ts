@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 import { apiBaseUrl, healthTimeoutMs } from '@/config'
 
 export type HealthState = 'loading' | 'ok' | 'error'
@@ -7,6 +7,13 @@ export function useHealth() {
   const state = ref<HealthState>('loading')
   const error = ref<string | null>(null)
   let inFlight: AbortController | null = null
+
+  // Unmounting aborts the request (its timer is cleared in `finally`); the aborted call
+  // then sees `inFlight !== controller` and returns without touching state.
+  onScopeDispose(() => {
+    inFlight?.abort()
+    inFlight = null
+  })
 
   async function refresh(): Promise<void> {
     inFlight?.abort() // a newer call supersedes an older one still in flight
