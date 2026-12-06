@@ -40,19 +40,10 @@ import { randomUUID } from "node:crypto";
 
 import { FieldValue, Timestamp, type DocumentSnapshot, type Firestore } from "firebase-admin/firestore";
 
+import type { TokenSet } from "../highlevel/oauthClient.js";
 import { log, type Logger } from "../lib/logger.js";
 
-/** Result of a HighLevel token call. Same shape as T1's oauthClient (unified at integration). */
-export interface TokenSet {
-  accessToken: string;
-  refreshToken: string;
-  /** Seconds until the access token expires. */
-  expiresIn: number;
-  scopes: string[];
-  userType: string;
-  locationId?: string;
-  companyId?: string;
-}
+export type { TokenSet };
 
 /**
  * Calls HighLevel's token endpoint with a refresh token. A rejection whose
