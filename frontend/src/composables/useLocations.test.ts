@@ -9,13 +9,13 @@ interface Sub {
   path: string
   next: (snap: unknown) => void
   fail: (e: unknown) => void
-  unsub: ReturnType<typeof vi.fn>
+  unsub: ReturnType<typeof vi.fn<() => void>>
 }
 const subs: Sub[] = []
 vi.mock('firebase/firestore', () => ({
   collection: (_db: unknown, ...segs: string[]) => segs.join('/'),
   onSnapshot: (path: string, next: Sub['next'], fail: Sub['fail']) => {
-    const unsub = vi.fn()
+    const unsub = vi.fn<() => void>()
     subs.push({ path, next, fail, unsub })
     return unsub
   },
