@@ -10,6 +10,7 @@ import type { components } from "./generated/api.js";
 import { log, type Logger } from "./lib/logger.js";
 import { meRoutes } from "./me/routes.js";
 import type { VerifyIdToken } from "./middleware/auth.js";
+import { runtimeBodyLimit } from "./middleware/bodyLimit.js";
 import { errorMapper, notFound } from "./middleware/errors.js";
 import { REQUEST_ID_HEADER, requestId } from "./middleware/requestId.js";
 import { requestLog } from "./middleware/requestLog.js";
@@ -96,6 +97,9 @@ export function createApp(config: Config, deps: AppDeps): Express {
     }),
   );
 
+  // The runtime parses JSON before Express, so the first check is the one
+  // that applies when deployed; express.json's limit covers tests.
+  app.use(runtimeBodyLimit(config.jsonBodyLimitBytes));
   app.use(express.json({ limit: config.jsonBodyLimitBytes }));
   app.use(
     openApiValidation({

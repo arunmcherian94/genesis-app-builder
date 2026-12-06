@@ -1,3 +1,4 @@
+import express from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
@@ -282,6 +283,30 @@ describe("routing and errors", () => {
     // Exposed to browser code through CORS.
     const cors = await request(app).get("/v1/health").set("Origin", HOSTING);
     expect(cors.headers["access-control-expose-headers"]).toMatch(/X-Request-Id/i);
+  });
+
+  it("413 when the runtime-parsed body is over the limit", async () => {
+    // Mimics the Functions Framework: the body is parsed before our app runs
+    // (req.body, req._body, req.rawBody set), so express.json() skips.
+    const runtime = (rawBytes: number) => {
+      const outer = express();
+      outer.use((req, _res, next) => {
+        Object.assign(req, { rawBody: Buffer.alloc(rawBytes, 0x20), body: {}, _body: true });
+        next();
+      });
+      outer.use(makeApp({}, { JSON_BODY_LIMIT_BYTES: "1024" }));
+      return outer;
+    };
+
+    const over = await request(runtime(1025)).post("/v1/me").set("Content-Type", "application/json");
+    expect(over.status).toBe(413);
+    expect(over.headers["content-type"]).toMatch(/^application\/problem\+json/);
+    expect(over.body).toMatchObject({ type: "about:blank", status: 413 });
+    expect(over.body.requestId).toBe(over.headers["x-request-id"]);
+
+    // At the limit the request goes on to the spec check (405 for POST /v1/me).
+    const atLimit = await request(runtime(1024)).post("/v1/me").set("Content-Type", "application/json");
+    expect(atLimit.status).toBe(405);
   });
 
   it("500 hides internals", async () => {
