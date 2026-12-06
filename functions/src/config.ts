@@ -163,6 +163,21 @@ export function loadConfig(env: Env = process.env): Config {
 }
 
 function loadHighLevel(env: Env): HighLevelConfig {
+  const config = readHighLevel(env);
+  // The refresh lock must outlive the holder's HighLevel call with room to
+  // spare (the call plus the writes around it); otherwise a slow but healthy
+  // refresh loses its lock and a second caller spends the same single-use
+  // refresh token. Twice the request timeout is the floor.
+  if (config.refreshLockSeconds * 1000 <= 2 * config.requestTimeoutMs) {
+    throw new Error(
+      `HL_REFRESH_LOCK_SECONDS (${config.refreshLockSeconds}) must be longer than twice HL_REQUEST_TIMEOUT_MS ` +
+        `(${config.requestTimeoutMs} ms), i.e. more than ${(2 * config.requestTimeoutMs) / 1000} s`,
+    );
+  }
+  return config;
+}
+
+function readHighLevel(env: Env): HighLevelConfig {
   const d = DEFAULTS.highLevel;
   return {
     authorizeUrl: nonEmpty(env.HL_AUTHORIZE_URL) ?? d.authorizeUrl,

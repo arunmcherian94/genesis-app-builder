@@ -63,6 +63,21 @@ describe("loadConfig", () => {
     );
   });
 
+  it("requires the refresh lock to outlast twice the HighLevel timeout", () => {
+    // Defaults: 30 s lock > 2 × 10 s.
+    expect(() => loadConfig({})).not.toThrow();
+    // Exactly twice is not enough; just over is.
+    expect(() => loadConfig({ HL_REFRESH_LOCK_SECONDS: "20" })).toThrow(
+      /HL_REFRESH_LOCK_SECONDS \(20\) must be longer than twice HL_REQUEST_TIMEOUT_MS/,
+    );
+    expect(loadConfig({ HL_REFRESH_LOCK_SECONDS: "21" }).highLevel.refreshLockSeconds).toBe(21);
+    // A longer timeout raises the floor.
+    expect(() => loadConfig({ HL_REQUEST_TIMEOUT_MS: "20000" })).toThrow(/HL_REFRESH_LOCK_SECONDS/);
+    expect(() =>
+      loadConfig({ HL_REQUEST_TIMEOUT_MS: "20000", HL_REFRESH_LOCK_SECONDS: "41" }),
+    ).not.toThrow();
+  });
+
   it("treats blank values as unset", () => {
     const config = loadConfig({
       FUNCTIONS_REGION: " ",
