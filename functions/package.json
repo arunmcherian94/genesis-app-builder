@@ -9,9 +9,10 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p tsconfig.test.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:rules": "firebase emulators:exec --config ../firebase.json --only firestore --project demo-genesis \"vitest run -c vitest.emulator.config.ts\"",
     "gen:types": "openapi-typescript openapi.yaml -o src/generated/api.ts && openapi-typescript openapi.yaml -o ../frontend/src/generated/api.ts",
     "check:types": "node scripts/check-types.mjs",
     "lint:api": "redocly lint openapi.yaml"
@@ -26,12 +27,14 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@redocly/cli": "^2.87.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.16.0",
+    "firebase": "^13.4.0",
     "globals": "^17.15.0",
     "openapi-typescript": "^7.13.0",
     "supertest": "^7.3.2",

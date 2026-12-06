@@ -1,0 +1,10 @@
+{
+  // Type-check config (npm run typecheck): src/ plus the emulator tests in
+  // test/, no emit. The build uses tsconfig.build.json (src/ only).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true
+  },
+  "include": ["src", "test"]
+}
