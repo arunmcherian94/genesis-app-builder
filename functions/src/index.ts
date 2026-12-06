@@ -16,7 +16,6 @@ const config = loadConfig();
 // they do not exist at deploy-analysis time.
 const hlClientId = defineSecret("HL_CLIENT_ID");
 const hlClientSecret = defineSecret("HL_CLIENT_SECRET");
-const stateSigningSecret = defineSecret("STATE_SIGNING_SECRET");
 
 // Applies to every function in this codebase (must run before they are defined).
 setGlobalOptions({
@@ -27,7 +26,7 @@ setGlobalOptions({
 });
 
 export const api = onRequest(
-  { secrets: [hlClientId, hlClientSecret, stateSigningSecret] },
+  { secrets: [hlClientId, hlClientSecret] },
   createApp(config, {
     verifyIdToken: verifyFirebaseIdToken,
     oauth: {
@@ -35,7 +34,6 @@ export const api = onRequest(
       secrets: () => ({
         clientId: hlClientId.value(),
         clientSecret: hlClientSecret.value(),
-        stateSigningSecret: stateSigningSecret.value(),
       }),
     },
   }),

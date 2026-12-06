@@ -1,10 +1,10 @@
 // OAuth connect flow (S3): start builds HighLevel's authorize URL with a
-// signed one-time state; the callback checks the state, exchanges the code
+// random single-use state; the callback checks the state, exchanges the code
 // and stores the connection. No HTTP here (routes.ts maps the results).
 //
 // Logging: one "oauth" line per start and per callback outcome, with
-// requestId, uid and locationId. Never the code, state, nonce, browser
-// binding, tokens or client secret.
+// requestId, uid and locationId. Never the code, state (or its hash), the
+// cookie, tokens or client secret.
 import type { HighLevelConfig } from "../config.js";
 import {
   exchangeCode,
@@ -15,12 +15,11 @@ import {
 } from "../highlevel/oauthClient.js";
 import type { Logger } from "../lib/logger.js";
 import type { OAuthRepo } from "./repo.js";
-import { bindingMatches, hashBinding, newBrowserBinding, newNonce, signState, verifyState } from "./state.js";
+import { cookieMatchesState, hashState, newState } from "./state.js";
 
 export interface OAuthSecrets {
   clientId: string;
   clientSecret: string;
-  stateSigningSecret: string;
 }
 
 export interface OAuthDeps {
@@ -54,13 +53,13 @@ export interface CallbackQuery {
   code?: string | undefined;
   state?: string | undefined;
   error?: string | undefined;
-  /** The raw browser binding from the `__session` cookie, if any. */
-  binding?: string | undefined;
+  /** The `__session` cookie, which must equal `state`, if any. */
+  cookie?: string | undefined;
 }
 
 export interface StartResult {
   authorizeUrl: string;
-  /** Raw value for the browser's `__session` cookie; only its hash is in the state. */
+  /** The same value as the URL's `state`, for the browser's `__session` cookie. */
   browserBinding: string;
 }
 
@@ -70,32 +69,19 @@ export interface StartResult {
  */
 const LOCATION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
-/**
- * Shortest acceptable state-signing secret (32 bytes, the HMAC-SHA256 output
- * size). A security floor, not a tunable: an empty or short secret would make
- * forged states cheap, so start and callback fail closed instead.
- */
-const MIN_STATE_SECRET_LENGTH = 32;
-
+/** Start and callback fail closed when a client credential is missing. */
 function loadSecrets(deps: OAuthDeps): OAuthSecrets {
   const s = deps.secrets();
-  if (!s.clientId || !s.clientSecret || s.stateSigningSecret.length < MIN_STATE_SECRET_LENGTH) {
-    throw new Error("OAuth secrets are missing or too short");
-  }
+  if (!s.clientId || !s.clientSecret) throw new Error("OAuth secrets are missing");
   return s;
 }
 
 export async function startOAuth(ctx: OAuthContext, uid: string, requestId: string): Promise<StartResult> {
   const { config, deps } = ctx;
   const nowMs = (deps.now ?? Date.now)();
-  // Whole seconds, so the stored expiry and the signed one are identical.
-  const exp = Math.floor(nowMs / 1000) + config.stateTtlSeconds;
-  const nonce = newNonce();
-  const browserBinding = newBrowserBinding();
   const secrets = loadSecrets(deps);
-
-  await deps.repo.createState(nonce, uid, exp * 1000);
-  const state = signState({ uid, nonce, exp, bh: hashBinding(browserBinding) }, secrets.stateSigningSecret);
+  const state = newState();
+  await deps.repo.createState(hashState(state), uid, nowMs + config.stateTtlSeconds * 1000);
 
   const url = new URL(config.authorizeUrl);
   url.search = new URLSearchParams({
@@ -107,7 +93,7 @@ export async function startOAuth(ctx: OAuthContext, uid: string, requestId: stri
   }).toString();
 
   ctx.logger.info("oauth", { requestId, step: "start", uid });
-  return { authorizeUrl: url.toString(), browserBinding };
+  return { authorizeUrl: url.toString(), browserBinding: state };
 }
 
 export async function handleCallback(
@@ -129,20 +115,18 @@ export async function handleCallback(
     return fail("denied", { reason: query.error !== undefined ? "error_param" : "no_code" });
   }
 
-  // 2. Our signature and expiry; then the browser binding (login-CSRF, P11);
-  // only then the one-time nonce (replay), so a request from the wrong
-  // browser cannot burn the real user's state.
+  // 2. The state must be present and exactly equal the browser's cookie
+  // (login-CSRF, P11); only then is the stored single-use state consumed
+  // (unknown, used or expired is rejected), so a request from the wrong
+  // browser cannot burn the real user's state. The uid comes from the
+  // stored state, never from the request.
   const secrets = loadSecrets(deps);
   if (!query.state) return fail("invalid_state", { reason: "no_state" });
-  const verified = verifyState(query.state, secrets.stateSigningSecret, nowMs);
-  if (!verified.ok) return fail("invalid_state", { reason: verified.reason });
-  const { uid, nonce, bh } = verified.payload;
-  if (!bindingMatches(query.binding, bh)) {
-    return fail("browser_mismatch", { uid, reason: query.binding ? "cookie_mismatch" : "no_cookie" });
+  if (!cookieMatchesState(query.cookie, query.state)) {
+    return fail("browser_mismatch", { reason: query.cookie ? "cookie_mismatch" : "no_cookie" });
   }
-  if (!(await deps.repo.consumeState(nonce, uid, nowMs))) {
-    return fail("invalid_state", { reason: "nonce_rejected", uid });
-  }
+  const uid = await deps.repo.consumeState(hashState(query.state), nowMs);
+  if (uid === null) return fail("invalid_state", { reason: "state_rejected" });
 
   // 3. Code exchange. Not retried: the code is single-use.
   let tokens: TokenSet;

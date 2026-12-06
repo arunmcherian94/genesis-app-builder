@@ -26,45 +26,44 @@ afterAll(async () => {
   await deleteApp(app);
 });
 
-// Each test uses its own uid and nonces, so no clearing is needed.
+// Each test uses its own uid and state hashes, so no clearing is needed.
 let uid: string;
 beforeEach(() => {
   uid = `u-${randomUUID()}`;
 });
 
 describe("createState / consumeState", () => {
-  it("consumes a nonce once; the second consume fails", async () => {
-    const nonce = randomUUID();
-    await repo.createState(nonce, uid, NOW + 60_000);
-    expect(await repo.consumeState(nonce, uid, NOW)).toBe(true);
-    expect(await repo.consumeState(nonce, uid, NOW)).toBe(false);
-    const doc = (await db.doc(`oauthStates/${nonce}`).get()).data();
+  it("consumes a state once, returning its uid; the second consume fails", async () => {
+    const hash = randomUUID();
+    await repo.createState(hash, uid, NOW + 60_000);
+    expect(await repo.consumeState(hash, NOW)).toBe(uid);
+    expect(await repo.consumeState(hash, NOW)).toBeNull();
+    const doc = (await db.doc(`oauthStates/${hash}`).get()).data();
     expect((doc?.usedAt as Timestamp).toMillis()).toBe(NOW);
   });
 
   it("two concurrent consumes: exactly one wins", async () => {
-    const nonce = randomUUID();
-    await repo.createState(nonce, uid, NOW + 60_000);
-    const results = await Promise.all([repo.consumeState(nonce, uid, NOW), repo.consumeState(nonce, uid, NOW)]);
-    expect(results.filter(Boolean)).toHaveLength(1);
+    const hash = randomUUID();
+    await repo.createState(hash, uid, NOW + 60_000);
+    const results = await Promise.all([repo.consumeState(hash, NOW), repo.consumeState(hash, NOW)]);
+    expect(results.filter((r) => r !== null)).toEqual([uid]);
   });
 
-  it("rejects another uid, an expired nonce and an unknown nonce, changing nothing", async () => {
-    const nonce = randomUUID();
-    await repo.createState(nonce, uid, NOW + 60_000);
-    expect(await repo.consumeState(nonce, "someone-else", NOW)).toBe(false);
-    expect(await repo.consumeState(nonce, uid, NOW + 60_000)).toBe(false); // exactly at expiry
-    expect(await repo.consumeState(randomUUID(), uid, NOW)).toBe(false);
-    expect((await db.doc(`oauthStates/${nonce}`).get()).get("usedAt")).toBeNull();
-    // Still usable by its owner in time.
-    expect(await repo.consumeState(nonce, uid, NOW)).toBe(true);
+  it("rejects an expired and an unknown state, changing nothing", async () => {
+    const hash = randomUUID();
+    await repo.createState(hash, uid, NOW + 60_000);
+    expect(await repo.consumeState(hash, NOW + 60_000)).toBeNull(); // exactly at expiry
+    expect(await repo.consumeState(randomUUID(), NOW)).toBeNull();
+    expect((await db.doc(`oauthStates/${hash}`).get()).get("usedAt")).toBeNull();
+    // Still usable in time.
+    expect(await repo.consumeState(hash, NOW)).toBe(uid);
   });
 
-  it("refuses to overwrite an existing nonce", async () => {
-    const nonce = randomUUID();
-    await repo.createState(nonce, uid, NOW + 60_000);
-    await expect(repo.createState(nonce, "attacker", NOW + 60_000)).rejects.toThrow();
-    expect((await db.doc(`oauthStates/${nonce}`).get()).get("uid")).toBe(uid);
+  it("refuses to overwrite an existing state", async () => {
+    const hash = randomUUID();
+    await repo.createState(hash, uid, NOW + 60_000);
+    await expect(repo.createState(hash, "attacker", NOW + 60_000)).rejects.toThrow();
+    expect((await db.doc(`oauthStates/${hash}`).get()).get("uid")).toBe(uid);
   });
 });
 

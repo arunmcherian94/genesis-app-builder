@@ -18,8 +18,9 @@ function queryString(value: unknown): string | undefined {
 }
 
 /**
- * The browser binding cookie. `__session` is the only cookie Firebase Hosting
- * forwards to a function, so the web app stores the binding under that name.
+ * The browser binding cookie (a copy of the state). `__session` is the only
+ * cookie Firebase Hosting forwards to a function, so the web app stores it
+ * under that name.
  */
 export const BINDING_COOKIE = "__session";
 
@@ -55,7 +56,7 @@ export function oauthRoutes(ctx: OAuthContext, appBaseUrl: string): Router {
       code: queryString(req.query.code),
       state: queryString(req.query.state),
       error: queryString(req.query.error),
-      binding: readCookie(req.headers.cookie, BINDING_COOKIE),
+      cookie: readCookie(req.headers.cookie, BINDING_COOKIE),
     };
     let params: Record<string, string>;
     try {

@@ -2,7 +2,7 @@
 // Firestore, so service.ts can be tested with an in-memory repo.
 //
 // Documents (S3 spec, Data shapes), all server-only except users/{uid}/locations:
-//   oauthStates/{nonce}               uid, expiresAt, usedAt
+//   oauthStates/{sha256(state)}       uid, expiresAt, usedAt (never the raw state)
 //   hlConnections/{uid}_{locationId}  tokens and refresh lock
 //   users/{uid}/locations/{locationId} what the browser lists
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
@@ -22,13 +22,13 @@ export interface ConnectionInput {
 export type SaveResult = "saved" | "limit_reached";
 
 export interface OAuthRepo {
-  /** Records a one-time nonce for `uid`, valid until `expiresAtMs`. */
-  createState(nonce: string, uid: string, expiresAtMs: number): Promise<void>;
+  /** Records a single-use state (by its hash) for `uid`, valid until `expiresAtMs`. */
+  createState(stateHash: string, uid: string, expiresAtMs: number): Promise<void>;
   /**
-   * Marks the nonce used. False (and nothing changed) when it is missing,
-   * already used, expired, or belongs to another uid.
+   * Marks the state used and returns its uid. Null (and nothing changed) when
+   * it is missing, already used or expired.
    */
-  consumeState(nonce: string, uid: string, nowMs: number): Promise<boolean>;
+  consumeState(stateHash: string, nowMs: number): Promise<string | null>;
   /**
    * Writes the connection and the browser-visible location together. A new
    * location when the user already has `maxConnections` is refused, with
@@ -47,30 +47,31 @@ export function connectionId(uid: string, locationId: string): string {
 /** `db` is a getter so firebase-admin initialises on first use, not at import. */
 export function firestoreOAuthRepo(db: () => Firestore): OAuthRepo {
   return {
-    async createState(nonce, uid, expiresAtMs) {
-      // create(), not set(): a nonce collision fails instead of overwriting.
+    async createState(stateHash, uid, expiresAtMs) {
+      // create(), not set(): a collision fails instead of overwriting.
       await db()
         .collection("oauthStates")
-        .doc(nonce)
+        .doc(stateHash)
         .create({ uid, expiresAt: Timestamp.fromMillis(expiresAtMs), usedAt: null });
     },
 
-    async consumeState(nonce, uid, nowMs) {
-      const ref = db().collection("oauthStates").doc(nonce);
+    async consumeState(stateHash, nowMs) {
+      const ref = db().collection("oauthStates").doc(stateHash);
       // In a transaction so two callbacks racing on one state cannot both win.
       return db().runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const data = snap.data();
-        if (data === undefined) return false;
-        const expiresAt: unknown = data.expiresAt;
+        if (data === undefined) return null;
+        const { uid, expiresAt } = data as { uid?: unknown; expiresAt?: unknown };
         const valid =
-          data.uid === uid &&
+          typeof uid === "string" &&
+          uid !== "" &&
           data.usedAt === null &&
           expiresAt instanceof Timestamp &&
           expiresAt.toMillis() > nowMs;
-        if (!valid) return false;
+        if (!valid) return null;
         tx.update(ref, { usedAt: Timestamp.fromMillis(nowMs) });
-        return true;
+        return uid;
       });
     },
 

@@ -35,7 +35,7 @@ export interface HighLevelConfig {
   scopes: string[];
   /** Redirect URI registered on the HighLevel app; must match exactly. */
   redirectUri: string;
-  /** Lifetime of a signed OAuth `state`, in seconds. */
+  /** Lifetime of a single-use OAuth `state`, in seconds. */
   stateTtlSeconds: number;
   /** Timeout of each outbound HighLevel call, in milliseconds. */
   requestTimeoutMs: number;
