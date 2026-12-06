@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULTS,
   MAX_FUNCTION_INSTANCES,
+  MAX_JSON_BODY_LIMIT_BYTES,
   loadConfig,
 } from "./config.js";
 
@@ -13,6 +14,7 @@ describe("loadConfig", () => {
       timeoutSeconds: 540,
       corsAllowedOrigins: [...DEFAULTS.corsAllowedOrigins],
       maxInstances: 10,
+      jsonBodyLimitBytes: 102400,
     });
   });
 
@@ -27,6 +29,7 @@ describe("loadConfig", () => {
       timeoutSeconds: 60,
       corsAllowedOrigins: ["https://a.example", "https://*-b.example"],
       maxInstances: 10,
+      jsonBodyLimitBytes: 102400,
     });
   });
 
@@ -36,6 +39,7 @@ describe("loadConfig", () => {
       FUNCTION_TIMEOUT_SECONDS: "",
       CORS_ALLOWED_ORIGINS: " , ",
       FUNCTION_MAX_INSTANCES: " ",
+      JSON_BODY_LIMIT_BYTES: "",
     });
     expect(config).toEqual(loadConfig({}));
   });
@@ -76,4 +80,14 @@ describe("loadConfig", () => {
     );
   });
 
+  it("json body limit default and bounds", () => {
+    expect(loadConfig({}).jsonBodyLimitBytes).toBe(100 * 1024);
+    expect(loadConfig({ JSON_BODY_LIMIT_BYTES: "2048" }).jsonBodyLimitBytes).toBe(2048);
+    expect(() => loadConfig({ JSON_BODY_LIMIT_BYTES: "0" })).toThrow(
+      "JSON_BODY_LIMIT_BYTES must be a positive integer",
+    );
+    expect(() =>
+      loadConfig({ JSON_BODY_LIMIT_BYTES: String(MAX_JSON_BODY_LIMIT_BYTES + 1) }),
+    ).toThrow(`JSON_BODY_LIMIT_BYTES must be at most ${MAX_JSON_BODY_LIMIT_BYTES}`);
+  });
 });

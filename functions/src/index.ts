@@ -5,6 +5,7 @@ import { onRequest } from "firebase-functions/v2/https";
 
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { verifyFirebaseIdToken } from "./lib/firebase.js";
 
 const config = loadConfig();
 
@@ -16,4 +17,4 @@ setGlobalOptions({
   maxInstances: config.maxInstances,
 });
 
-export const api = onRequest(createApp(config));
+export const api = onRequest(createApp(config, { verifyIdToken: verifyFirebaseIdToken }));

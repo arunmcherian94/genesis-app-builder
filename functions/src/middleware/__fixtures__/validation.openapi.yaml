@@ -1,0 +1,45 @@
+# Test-only spec for validation.test.ts: S2 has no real endpoint with a body
+# (D34), so the validator and error mapper are exercised against this one.
+openapi: 3.1.0
+info:
+  title: Validation test spec
+  version: "1"
+servers:
+  - url: https://example.invalid/api
+security:
+  - bearerAuth: []
+paths:
+  /v1/things:
+    post:
+      operationId: createThing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                count:
+                  type: integer
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [name]
+                properties:
+                  name:
+                    type: string
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

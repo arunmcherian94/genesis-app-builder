@@ -1,9 +1,26 @@
 // The Express app behind the `api` Cloud Function. Built by a factory so
 // tests can run it with supertest, without the Functions runtime.
+import { fileURLToPath } from "node:url";
+
 import cors from "cors";
-import express, { type Express } from "express";
+import express, { Router, type Express, type Request, type Response } from "express";
 
 import type { Config } from "./config.js";
+import type { components } from "./generated/api.js";
+import { log, type Logger } from "./lib/logger.js";
+import type { VerifyIdToken } from "./middleware/auth.js";
+import { errorMapper, notFound } from "./middleware/errors.js";
+import { REQUEST_ID_HEADER, requestId } from "./middleware/requestId.js";
+import { requestLog } from "./middleware/requestLog.js";
+import { openApiValidation } from "./middleware/validation.js";
+
+type Health = components["schemas"]["Health"];
+
+/**
+ * functions/openapi.yaml, resolved from this module: `src/app.ts` in tests and
+ * `lib/app.js` when deployed both sit one level below it.
+ */
+export const DEFAULT_SPEC_PATH = fileURLToPath(new URL("../openapi.yaml", import.meta.url));
 
 /** What `*` in an allowed-origin pattern may match: one DNS-label fragment. */
 const WILDCARD_FRAGMENT = "[a-z0-9-]+";
@@ -31,10 +48,36 @@ export function createOriginMatcher(allowed: readonly string[]): (origin: string
   return (origin) => exact.has(origin) || patterns.some((pattern) => pattern.test(origin));
 }
 
-export function createApp(config: Config): Express {
+export interface AppDeps {
+  /** Checks a Firebase ID token (a mock in tests). */
+  verifyIdToken: VerifyIdToken;
+  /** OpenAPI document to validate against; defaults to functions/openapi.yaml. */
+  specPath?: string;
+  logger?: Logger;
+  /** Mounts the routes; defaults to the real API. Tests pass their own. */
+  mountRoutes?: (router: Router) => void;
+}
+
+/** The real API routes; each must be declared in openapi.yaml. */
+export function mountApiRoutes(router: Router): void {
+  router.get("/v1/health", (_req: Request, res: Response<Health>) => {
+    res.status(200).json({ status: "ok" });
+  });
+}
+
+/**
+ * Middleware order matters: request id first (everything after logs it),
+ * the request log next (so it sees every outcome), CORS before anything can
+ * reject (so browsers can read error bodies), then body parsing, the spec
+ * check with auth, the routes, 404, and the error mapper last.
+ */
+export function createApp(config: Config, deps: AppDeps): Express {
+  const logger = deps.logger ?? log;
   const app = express();
   app.disable("x-powered-by");
 
+  app.use(requestId());
+  app.use(requestLog(logger));
   const isAllowedOrigin = createOriginMatcher(config.corsAllowedOrigins);
   // Allowed origin: the response echoes it in Access-Control-Allow-Origin
   // (with Vary: Origin). Any other origin: no CORS headers, so the browser
@@ -46,12 +89,24 @@ export function createApp(config: Config): Express {
         callback(null, origin !== undefined && isAllowedOrigin(origin));
       },
       credentials: false,
+      // Lets browser code read the request id of a failed call.
+      exposedHeaders: [REQUEST_ID_HEADER],
     }),
   );
 
-  app.get("/v1/health", (_req, res) => {
-    res.status(200).json({ status: "ok" });
-  });
+  app.use(express.json({ limit: config.jsonBodyLimitBytes }));
+  app.use(
+    openApiValidation({
+      specPath: deps.specPath ?? DEFAULT_SPEC_PATH,
+      verifyIdToken: deps.verifyIdToken,
+    }),
+  );
 
+  const router = Router();
+  (deps.mountRoutes ?? mountApiRoutes)(router);
+  app.use(router);
+
+  app.use(notFound());
+  app.use(errorMapper(logger));
   return app;
 }
