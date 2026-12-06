@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -16,18 +16,30 @@ const MIN_PASSWORD_LENGTH = 6
 // Tells password managers whether to fill an existing password or offer a new one.
 const AUTOCOMPLETE = { signin: 'current-password', signup: 'new-password' } as const
 
+const MODES = ['signin', 'signup'] as const
+
 const { signIn, signUp } = useAuth()
 const route = useRoute()
 const router = useRouter()
 
-const mode = ref<'signin' | 'signup'>('signin')
+const mode = ref<(typeof MODES)[number]>('signin')
 const email = ref('')
 const password = ref('')
 const pending = ref(false)
 const errorMessage = ref<string | null>(null)
 
+// Space-separated ids of the elements that describe the password input.
+const passwordDescribedBy = computed(() => {
+  const ids = [
+    mode.value === 'signup' ? 'password-hint' : '',
+    errorMessage.value ? 'form-error' : '',
+  ]
+  return ids.filter(Boolean).join(' ') || undefined
+})
+
 function onModeChange() {
   errorMessage.value = null
+  password.value = '' // never carry a typed password across tabs
 }
 
 async function submit() {
@@ -59,44 +71,49 @@ async function submit() {
             <TabsTrigger value="signup">Sign up</TabsTrigger>
           </TabsList>
 
-          <form class="mt-4 flex flex-col gap-4" @submit.prevent="submit">
-            <div class="flex flex-col gap-2">
-              <Label for="email">Email</Label>
-              <Input
-                id="email"
-                v-model="email"
-                type="email"
-                autocomplete="email"
-                required
-                :disabled="pending"
-              />
-            </div>
-            <div class="flex flex-col gap-2">
-              <Label for="password">Password</Label>
-              <Input
-                id="password"
-                v-model="password"
-                type="password"
-                :autocomplete="AUTOCOMPLETE[mode]"
-                :minlength="mode === 'signup' ? MIN_PASSWORD_LENGTH : undefined"
-                required
-                :disabled="pending"
-              />
-              <TabsContent value="signup" class="mt-0">
-                <p class="text-muted-foreground text-sm">
+          <!-- One panel per tab (Reka renders only the active one) sharing this single form
+               template, so each tab's aria-controls points at a real panel containing the form. -->
+          <TabsContent v-for="m in MODES" :key="m" :value="m" class="mt-4">
+            <form class="flex flex-col gap-4" @submit.prevent="submit">
+              <div class="flex flex-col gap-2">
+                <Label for="email">Email</Label>
+                <Input
+                  id="email"
+                  v-model="email"
+                  type="email"
+                  autocomplete="email"
+                  required
+                  :aria-invalid="errorMessage ? true : undefined"
+                  :aria-describedby="errorMessage ? 'form-error' : undefined"
+                />
+              </div>
+              <div class="flex flex-col gap-2">
+                <Label for="password">Password</Label>
+                <Input
+                  id="password"
+                  v-model="password"
+                  type="password"
+                  :autocomplete="AUTOCOMPLETE[m]"
+                  :minlength="m === 'signup' ? MIN_PASSWORD_LENGTH : undefined"
+                  required
+                  :aria-invalid="errorMessage ? true : undefined"
+                  :aria-describedby="passwordDescribedBy"
+                />
+                <p v-if="m === 'signup'" id="password-hint" class="text-muted-foreground text-sm">
                   At least {{ MIN_PASSWORD_LENGTH }} characters.
                 </p>
-              </TabsContent>
-            </div>
+              </div>
 
-            <Alert v-if="errorMessage" variant="destructive" role="alert">
-              <AlertDescription>{{ errorMessage }}</AlertDescription>
-            </Alert>
+              <Alert v-if="errorMessage" id="form-error" variant="destructive" role="alert">
+                <AlertDescription>{{ errorMessage }}</AlertDescription>
+              </Alert>
 
-            <Button type="submit" :disabled="pending">
-              {{ mode === 'signin' ? 'Sign in' : 'Create account' }}
-            </Button>
-          </form>
+              <!-- Only the button is disabled while pending: disabling inputs would drop focus. -->
+              <Button type="submit" :disabled="pending" :aria-busy="pending">
+                {{ m === 'signin' ? 'Sign in' : 'Create account' }}
+              </Button>
+            </form>
+          </TabsContent>
         </Tabs>
       </CardContent>
     </Card>
