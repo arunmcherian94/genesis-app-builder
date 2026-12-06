@@ -44,6 +44,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/oauth/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting a HighLevel sub-account
+         * @description Returns HighLevel's authorize URL with a random, single-use `state` for the caller.
+         *     The browser then navigates to it; HighLevel redirects back to `/v1/oauth/callback`.
+         */
+        post: operations["startOAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/oauth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * HighLevel's OAuth redirect target
+         * @description Public: reached by a browser redirect from HighLevel (through the Firebase Hosting
+         *     rewrite), so there is no bearer token. The `__session` cookie set by the web app at
+         *     start must exactly match `state` (so a link started by someone else can't finish in
+         *     your browser); the server then consumes the stored single-use `state`, which identifies
+         *     the user.
+         *     Every outcome is a `302` to the app's dashboard: `?connected=<locationId>`
+         *     on success, `?connectError=<kind>` otherwise (`invalid_state`, `browser_mismatch`, `denied`,
+         *     `company_token`, `limit_reached`, `exchange_failed`). HighLevel may add query
+         *     parameters of its own, so unknown ones are allowed.
+         */
+        get: operations["oauthCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -55,6 +104,21 @@ export interface components {
         Me: {
             uid: string;
             email: string | null;
+        };
+        OAuthStart: {
+            /**
+             * Format: uri
+             * @description HighLevel's sub-account picker, with client ID, scopes and the single-use state.
+             */
+            authorizeUrl: string;
+            /**
+             * @description Equals the `state` in `authorizeUrl`. The web app stores it in a `__session` cookie
+             *     scoped to `/v1/oauth/callback` before navigating; the callback requires the cookie
+             *     to exactly match the returned `state`, which ties this connect flow to the browser
+             *     that started it (login-CSRF protection). `__session` is the only cookie Firebase
+             *     Hosting forwards to functions.
+             */
+            browserBinding: string;
         };
         FieldError: {
             /** @description Location of the offending value, for example `/name`. */
@@ -186,6 +250,60 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             405: components["responses"]["MethodNotAllowed"];
             422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
+        };
+    };
+    startOAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The URL to send the browser to. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthStart"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            405: components["responses"]["MethodNotAllowed"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
+        };
+    };
+    oauthCallback: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the dashboard with the outcome in the query string. */
+            302: {
+                headers: {
+                    /** @description The dashboard URL with `connected` or `connectError`. */
+                    Location?: string;
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            405: components["responses"]["MethodNotAllowed"];
             500: components["responses"]["Internal"];
             "4XX": components["responses"]["ClientError"];
         };

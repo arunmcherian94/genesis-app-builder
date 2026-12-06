@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import ConnectionsCard from '@/components/connections/ConnectionsCard.vue'
 import { friendlyAuthError, useAuth } from '@/composables/useAuth'
 import { useAuthRedirect } from '@/composables/useAuthRedirect'
 import { useMe } from '@/composables/useMe'
@@ -63,6 +64,8 @@ async function onSignOut() {
           </AlertDescription>
         </Alert>
       </div>
+
+      <ConnectionsCard />
 
       <Card>
         <CardHeader>

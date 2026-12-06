@@ -1,0 +1,5 @@
+# Redocly lint exceptions, one per line, each with its reason.
+# The OAuth callback is a browser redirect target: every outcome is a 302, never a 2xx.
+openapi.yaml:
+  operation-2xx-response:
+    - '#/paths/~1v1~1oauth~1callback/get/responses'

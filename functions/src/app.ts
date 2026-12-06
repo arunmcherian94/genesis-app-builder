@@ -15,6 +15,8 @@ import { errorMapper, notFound } from "./middleware/errors.js";
 import { REQUEST_ID_HEADER, requestId } from "./middleware/requestId.js";
 import { requestLog } from "./middleware/requestLog.js";
 import { openApiValidation } from "./middleware/validation.js";
+import { callbackErrorRedirect, oauthRoutes } from "./oauth/routes.js";
+import type { OAuthDeps } from "./oauth/service.js";
 
 type Health = components["schemas"]["Health"];
 
@@ -58,14 +60,23 @@ export interface AppDeps {
   logger?: Logger;
   /** Mounts the routes; defaults to the real API. Tests pass their own. */
   mountRoutes?: (router: Router) => void;
+  /**
+   * OAuth connect (S3): Firestore repo, secrets getter, fetch. index.ts
+   * always passes it; tests that don't exercise OAuth may leave it out, and
+   * then the /v1/oauth routes are not mounted (404).
+   */
+  oauth?: OAuthDeps;
 }
 
 /** The real API routes; each must be declared in openapi.yaml. */
-export function mountApiRoutes(router: Router): void {
+export function mountApiRoutes(router: Router, config: Config, deps: AppDeps, logger: Logger): void {
   router.get("/v1/health", (_req: Request, res: Response<Health>) => {
     res.status(200).json({ status: "ok" });
   });
   router.use(meRoutes());
+  if (deps.oauth !== undefined) {
+    router.use(oauthRoutes({ config: config.highLevel, deps: deps.oauth, logger }, config.appBaseUrl));
+  }
 }
 
 /**
@@ -109,10 +120,15 @@ export function createApp(config: Config, deps: AppDeps): Express {
   );
 
   const router = Router();
-  (deps.mountRoutes ?? mountApiRoutes)(router);
+  if (deps.mountRoutes) deps.mountRoutes(router);
+  else mountApiRoutes(router, config, deps, logger);
   app.use(router);
 
   app.use(notFound());
+  // The OAuth callback is a browser navigation: its errors become a redirect
+  // to the dashboard, not a problem body (S3 P1). Path-checked, so every
+  // other request falls through to the problem mapper.
+  if (deps.oauth !== undefined) app.use(callbackErrorRedirect(config.appBaseUrl, logger));
   app.use(errorMapper(logger));
   return app;
 }

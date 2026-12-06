@@ -3,12 +3,23 @@
 // so verifyIdToken checks emulator tokens there.
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 import type { VerifiedUser } from "../middleware/auth.js";
 
 function adminApp(): void {
   // Credentials and project come from the runtime (no config needed).
   if (getApps().length === 0) initializeApp();
+}
+
+/**
+ * The Firestore client, created on first call (not at import, so loading the
+ * module for deploy analysis or tests touches nothing). In the emulator,
+ * FIRESTORE_EMULATOR_HOST points it at the local Firestore.
+ */
+export function firestore(): Firestore {
+  adminApp();
+  return getFirestore();
 }
 
 /**
