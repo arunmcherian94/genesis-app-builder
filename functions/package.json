@@ -11,25 +11,37 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen:types": "openapi-typescript openapi.yaml -o src/generated/api.ts && openapi-typescript openapi.yaml -o ../frontend/src/generated/api.ts",
+    "check:types": "node scripts/check-types.mjs",
+    "lint:api": "redocly lint openapi.yaml"
   },
   "dependencies": {
     "cors": "^2.8.6",
     "express": "^5.3.0",
+    "express-openapi-validator": "^5.6.2",
     "firebase-admin": "^14.5.1",
-    "firebase-functions": "^7.4.0"
+    "firebase-functions": "^7.4.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@redocly/cli": "^2.87.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
+    "openapi-typescript": "^7.13.0",
     "supertest": "^7.3.2",
     "typescript": "~6.0",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }

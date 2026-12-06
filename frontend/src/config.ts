@@ -5,7 +5,8 @@ const DEFAULT_DEV_API_BASE_URL = 'http://127.0.0.1:5001/genesis-app-builder-989e
 // The deployed function's own URL (not secret). The browser calls it directly, never via Hosting.
 const DEFAULT_PROD_API_BASE_URL =
   'https://asia-south1-genesis-app-builder-989e5.cloudfunctions.net/api'
-const DEFAULT_HEALTH_TIMEOUT_MS = 10_000
+const DEFAULT_API_TIMEOUT_MS = 10_000
+const DEFAULT_DEV_AUTH_EMULATOR_URL = 'http://127.0.0.1:9099'
 
 function positiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw)
@@ -17,7 +18,27 @@ export const apiBaseUrl: string = (
   (import.meta.env.DEV ? DEFAULT_DEV_API_BASE_URL : DEFAULT_PROD_API_BASE_URL)
 ).replace(/\/+$/, '')
 
-export const healthTimeoutMs: number = positiveInt(
-  import.meta.env.VITE_HEALTH_TIMEOUT_MS,
-  DEFAULT_HEALTH_TIMEOUT_MS,
+export const apiTimeoutMs: number = positiveInt(
+  import.meta.env.VITE_API_TIMEOUT_MS,
+  DEFAULT_API_TIMEOUT_MS,
 )
+
+// Firebase web app config. These values are public by design (they identify the project).
+export const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+}
+
+// Auth emulator: dev builds only. `off` disables it (dev against the real Firebase project).
+function resolveAuthEmulatorUrl(): string | null {
+  if (!import.meta.env.DEV) return null
+  const raw = import.meta.env.VITE_AUTH_EMULATOR_URL
+  if (raw === 'off') return null
+  return raw || DEFAULT_DEV_AUTH_EMULATOR_URL
+}
+
+export const authEmulatorUrl: string | null = resolveAuthEmulatorUrl()

@@ -11,20 +11,36 @@ Genesis is an AI app builder for HighLevel-marketplace-style apps. A user signs 
 ```
 functions/
   openapi.yaml                  API contract: the source of truth (deployed with the functions)
+  src/index.ts                  setGlobalOptions + export api (thin)
+  src/app.ts                    builds the Express app: middleware order, mounts feature routers
+  src/config.ts                 env → typed config with defaults
+  src/middleware/               requestId · auth · validation · requestLog · errors
+  src/lib/                      problem (RFC 9457) · logger · redact · firebase
+  src/<feature>/                routes.ts (thin) → service.ts (no HTTP) → repo.ts (Firestore); tests beside code
+                                e.g. me/ oauth/ projects/ gateway/ highlevel/ generation/
   src/generated/api.ts          types generated from openapi.yaml (never hand-edit)
   src/highlevel/spec/           one file per HighLevel resource: method, path, Version header, scope, JSON Schema
   src/generation/prompts/rules/ generation rules (versioned markdown)
   eval/                         eval cases, runner, results
   scripts/                      report.ts and other manual scripts
 frontend/
-  src/generated/api.ts          types generated from functions/openapi.yaml (never hand-edit)
-  src/composables/              all non-trivial logic (useX.ts)
+  src/views/                    one component per route (LoginView, DashboardView)
   src/components/ui/            shadcn-vue components (added via the CLI)
+  src/components/<feature>/     our own components
+  src/composables/              all non-trivial logic (useX.ts)
+  src/router/                   routes + guard.ts
+  src/lib/                      firebase.ts (SDK init) · api.ts (apiFetch, ApiError)
+  src/generated/api.ts          types generated from functions/openapi.yaml (never hand-edit)
 docs/specs/                     one short spec per slice
 firestore.rules · firestore.indexes.json · firebase.json · .firebaserc · .env.example
 .claude/agents/                 frontend-reviewer, backend-reviewer, implementer
 .claude/skills/slice-build/     slice workflow
 ```
+
+Code layout rules:
+- Grouped by feature, in layers (routes → service → repo); no DI framework or base classes, just plain modules and functions.
+- A folder appears only when a slice needs it.
+- Middleware order lives in `app.ts`: requestId → requestLog → CORS → JSON body → auth → OpenAPI validator → routes → 404 → error mapper.
 
 ## Commands
 <!-- Fill in the exact scripts once the scaffold exists (S1). -->

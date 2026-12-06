@@ -12,6 +12,10 @@ export interface Config {
    * origin or a pattern where `*` stands for one DNS-label fragment.
    */
   corsAllowedOrigins: string[];
+  /** Most instances the function may scale to (setGlobalOptions). */
+  maxInstances: number;
+  /** Largest JSON request body accepted, in bytes; larger gets 413. */
+  jsonBodyLimitBytes: number;
 }
 
 /**
@@ -21,9 +25,28 @@ export interface Config {
  */
 export const MAX_FUNCTION_TIMEOUT_SECONDS = 3600;
 
+/**
+ * Upper bound for FUNCTION_MAX_INSTANCES: 100 is the platform's own default
+ * cap for a 2nd-gen function. The cap is there to bound what a flood can
+ * cost, so going past the platform default is a decision worth a code change,
+ * not an env tweak.
+ */
+export const MAX_FUNCTION_INSTANCES = 100;
+
+/**
+ * Upper bound for JSON_BODY_LIMIT_BYTES (10 MiB). Well under the 32 MiB
+ * request limit of an HTTP function; no endpoint needs bodies near it.
+ */
+export const MAX_JSON_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
+
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
+  // Deliberate low cap for now (D34): bounds the cost of a flood; during one,
+  // real users may see slow or failed requests.
+  maxInstances: 10,
+  // Express's own default (100 KiB); raise when an endpoint needs more.
+  jsonBodyLimitBytes: 100 * 1024,
   corsAllowedOrigins: [
     // Firebase Hosting (deployed frontend)
     "https://genesis-app-builder-989e5.web.app",
@@ -53,6 +76,18 @@ export function loadConfig(env: Env = process.env): Config {
     corsAllowedOrigins: originList(env.CORS_ALLOWED_ORIGINS) ?? [
       ...DEFAULTS.corsAllowedOrigins,
     ],
+    maxInstances: positiveInt(
+      "FUNCTION_MAX_INSTANCES",
+      env.FUNCTION_MAX_INSTANCES,
+      DEFAULTS.maxInstances,
+      MAX_FUNCTION_INSTANCES,
+    ),
+    jsonBodyLimitBytes: positiveInt(
+      "JSON_BODY_LIMIT_BYTES",
+      env.JSON_BODY_LIMIT_BYTES,
+      DEFAULTS.jsonBodyLimitBytes,
+      MAX_JSON_BODY_LIMIT_BYTES,
+    ),
   };
 }
 

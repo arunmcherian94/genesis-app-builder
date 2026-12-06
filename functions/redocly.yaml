@@ -1,0 +1,5 @@
+extends:
+  - recommended
+rules:
+  # No licence chosen for the API yet; we don't invent one.
+  info-license: off
