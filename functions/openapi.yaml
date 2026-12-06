@@ -214,6 +214,8 @@ components:
       description: RFC 9457 Problem Details, plus `requestId` and optional `errors`.
       required: [type, title, status, requestId]
       properties:
+        ciRedCheck:
+          type: string
         type:
           type: string
           format: uri
