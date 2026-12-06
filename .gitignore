@@ -48,3 +48,6 @@ Thumbs.db
 !.vscode/extensions.json
 *.swp
 *.swo
+
+# --- Claude Code agent worktrees (temporary checkouts) ---
+.claude/worktrees/

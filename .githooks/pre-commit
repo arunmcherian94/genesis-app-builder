@@ -31,23 +31,37 @@ generic-env-secret	^[[:space:]]*(export[[:space:]]+)?[A-Za-z0-9_]*(SECRET|TOKEN|
 EOF
 }
 
-# Added lines of the staged diff, as "file<TAB>line<TAB>text".
-added_lines=$(git diff --cached --no-color --unified=0 --diff-filter=ACMR | awk '
-  /^\+\+\+ / { file = substr($0, 7); next }
-  /^@@ /     { split($3, a, ","); line = substr(a[1], 2) + 0; next }
-  /^\+/      { print file "\t" line "\t" substr($0, 2); line++ }
-')
+# Added lines of the staged diff, split into two line-aligned files:
+#   $loc   "file:line" of each added line
+#   $text  the added line itself
+# so each rule is one grep over all lines (a per-line loop took minutes on lockfiles).
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+loc="$tmp/loc"
+text="$tmp/text"
+# --no-ext-diff/--no-textconv: ignore user diff tools that would hide the real
+# lines; fixed a/ b/ prefixes so the path offset below is always right.
+# A "+++ " line is a file header only between "diff --git" and the first "@@"
+# (an added line starting with "++" also shows up as "+++ ...").
+git diff --cached --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
+  --unified=0 --diff-filter=ACMR | awk -v loc="$loc" -v text="$text" '
+  /^diff --git / { inhdr = 1; next }
+  inhdr && /^\+\+\+ / { file = substr($0, 7); next }
+  /^@@ /     { inhdr = 0; split($3, a, ","); line = substr(a[1], 2) + 0; next }
+  inhdr      { next }
+  /^\+/      { print file ":" line > loc; print substr($0, 2) > text; line++ }
+'
+touch "$loc" "$text"
 
 found=0
 while IFS=$'\t' read -r rule regex; do
   [ -z "$rule" ] && continue
-  while IFS=$'\t' read -r file line text; do
-    [ -z "$file" ] && continue
-    if printf '%s\n' "$text" | grep -Eq -- "$regex"; then
-      echo "  BLOCKED  $file:$line  ($rule)"
-      found=1
-    fi
-  done <<< "$added_lines"
+  # grep -n prints the matching line numbers; map each back to file:line.
+  # -a: treat the text as text even if a line has binary bytes.
+  for n in $(grep -anE -- "$regex" "$text" | cut -d: -f1); do
+    echo "  BLOCKED  $(sed -n "${n}p" "$loc")  ($rule)"
+    found=1
+  done
 done < <(rules)
 
 if [ "$found" -ne 0 ]; then
