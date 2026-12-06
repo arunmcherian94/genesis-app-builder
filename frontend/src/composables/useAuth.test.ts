@@ -1,11 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ cb: null as null | ((u: unknown) => void) }))
+const state = vi.hoisted(() => ({
+  cb: null as null | ((u: unknown) => void),
+  errCb: null as null | ((e: unknown) => void),
+}))
 
 vi.mock('@/lib/firebase', () => ({ auth: { name: 'mock-auth' } }))
 vi.mock('firebase/auth', () => ({
-  onAuthStateChanged: (_auth: unknown, cb: (u: unknown) => void) => {
+  onAuthStateChanged: (
+    _auth: unknown,
+    cb: (u: unknown) => void,
+    errCb: (e: unknown) => void,
+  ) => {
     state.cb = cb
+    state.errCb = errCb
   },
   signInWithEmailAndPassword: vi.fn<() => void>(),
   createUserWithEmailAndPassword: vi.fn<() => void>(),
@@ -57,5 +65,20 @@ describe('useAuth', () => {
     expect(user.value).toEqual({ email: 'a@b.co' })
     state.cb?.(null)
     expect(user.value).toBeNull()
+  })
+
+  it('the listener error callback also resolves authReady, leaving the user null', async () => {
+    const { user } = useAuth()
+    state.cb?.({ email: 'a@b.co' })
+    state.errCb?.(new Error('boom'))
+    await authReady
+    expect(user.value).toBeNull()
+  })
+
+  it('user.value is the raw object, not a deep readonly proxy', () => {
+    const raw = { email: 'a@b.co', getIdToken: () => 'x' }
+    const { user } = useAuth()
+    state.cb?.(raw)
+    expect(user.value).toBe(raw)
   })
 })

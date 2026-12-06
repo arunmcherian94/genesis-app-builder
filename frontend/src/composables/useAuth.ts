@@ -1,4 +1,4 @@
-import { readonly, shallowRef } from 'vue'
+import { shallowReadonly, shallowRef } from 'vue'
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -35,10 +35,18 @@ export const authReady: Promise<void> = new Promise((resolve) => {
   resolveReady = resolve
 })
 
-onAuthStateChanged(auth, (u) => {
-  user.value = u
-  resolveReady()
-})
+onAuthStateChanged(
+  auth,
+  (u) => {
+    user.value = u
+    resolveReady()
+  },
+  () => {
+    // Listener failed: treat as signed out so the guard sends the visitor to /login, not a hang.
+    user.value = null
+    resolveReady()
+  },
+)
 
 export function useAuth() {
   // Errors are rethrown as Errors with a friendly message; callers just display `e.message`.
@@ -51,7 +59,9 @@ export function useAuth() {
   }
 
   return {
-    user: readonly(user),
+    // shallowReadonly: `user.value` stays Firebase's raw User (a deep readonly proxy would break
+    // methods like getIdToken()).
+    user: shallowReadonly(user),
     authReady,
     signIn: (email: string, password: string) =>
       run(() => signInWithEmailAndPassword(auth, email, password)),
