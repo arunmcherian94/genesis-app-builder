@@ -16,6 +16,10 @@ interface ImportMetaEnv {
   readonly VITE_AUTH_EMULATOR_URL?: string
   /** Firestore emulator as host:port in dev (default 127.0.0.1:8080); `off` disables it. */
   readonly VITE_FIRESTORE_EMULATOR_HOST?: string
+  /** Lifetime of the OAuth browser-binding cookie in seconds (default 600). */
+  readonly VITE_OAUTH_BINDING_MAX_AGE_SECONDS?: string
+  /** Comma-separated hosts allowed for the HighLevel authorize URL (default marketplace.gohighlevel.com). */
+  readonly VITE_OAUTH_AUTHORIZE_HOSTS?: string
 }
 
 interface ImportMeta {

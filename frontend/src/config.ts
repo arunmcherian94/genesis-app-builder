@@ -6,6 +6,9 @@ const DEFAULT_DEV_API_BASE_URL = 'http://127.0.0.1:5001/genesis-app-builder-989e
 const DEFAULT_PROD_API_BASE_URL =
   'https://asia-south1-genesis-app-builder-989e5.cloudfunctions.net/api'
 const DEFAULT_API_TIMEOUT_MS = 10_000
+// Matches the server's OAuth state lifetime: the binding cookie is useless after the state expires.
+const DEFAULT_OAUTH_BINDING_MAX_AGE_SECONDS = 600
+const DEFAULT_OAUTH_AUTHORIZE_HOSTS = 'marketplace.gohighlevel.com'
 const DEFAULT_DEV_AUTH_EMULATOR_URL = 'http://127.0.0.1:9099'
 const DEFAULT_DEV_FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
 
@@ -53,3 +56,16 @@ function resolveFirestoreEmulatorHost(): string | null {
 }
 
 export const firestoreEmulatorHost: string | null = resolveFirestoreEmulatorHost()
+
+export const oauthBindingMaxAgeSeconds: number = positiveInt(
+  import.meta.env.VITE_OAUTH_BINDING_MAX_AGE_SECONDS,
+  DEFAULT_OAUTH_BINDING_MAX_AGE_SECONDS,
+)
+
+// Hosts the browser may be sent to when connecting HighLevel (comma-separated, exact match).
+export const oauthAuthorizeHosts: string[] = (
+  import.meta.env.VITE_OAUTH_AUTHORIZE_HOSTS || DEFAULT_OAUTH_AUTHORIZE_HOSTS
+)
+  .split(',')
+  .map((h: string) => h.trim().toLowerCase())
+  .filter((h: string) => h !== '')
