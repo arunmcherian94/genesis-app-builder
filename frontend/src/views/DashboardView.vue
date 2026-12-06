@@ -33,10 +33,13 @@ async function onSignOut() {
 
 <template>
   <div class="min-h-screen">
-    <header class="flex items-center justify-between border-b px-6 py-3">
+    <header class="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
       <span class="text-lg font-semibold">Genesis</span>
-      <div class="flex items-center gap-3">
-        <span class="text-muted-foreground text-sm">{{ user?.email }}</span>
+      <div class="flex min-w-0 items-center gap-3">
+        <!-- Hidden on narrow screens (the page body says "Signed in as …"); truncated otherwise. -->
+        <span class="text-muted-foreground hidden max-w-64 truncate text-sm sm:inline">{{
+          user?.email
+        }}</span>
         <Button variant="outline" size="sm" :disabled="signingOut" @click="onSignOut">
           Sign out
         </Button>
