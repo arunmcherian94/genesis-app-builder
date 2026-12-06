@@ -3,7 +3,8 @@
 import cors from "cors";
 import express, { type Express } from "express";
 
-import type { Config } from "./config.js";
+import { loadSpikeConfig, type Config } from "./config.js";
+import { createSpikesRouter } from "./spikes.js";
 
 /** What `*` in an allowed-origin pattern may match: one DNS-label fragment. */
 const WILDCARD_FRAGMENT = "[a-z0-9-]+";
@@ -52,6 +53,9 @@ export function createApp(config: Config): Express {
   app.get("/v1/health", (_req, res) => {
     res.status(200).json({ status: "ok" });
   });
+
+  // Spikes (S1 only, removed before merge)
+  app.use("/v1/spikes", createSpikesRouter(loadSpikeConfig()));
 
   return app;
 }

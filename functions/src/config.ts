@@ -90,3 +90,37 @@ function originList(value: string | undefined): string[] | undefined {
     .filter((entry) => entry.length > 0);
   return entries.length > 0 ? entries : undefined;
 }
+
+// --- Spikes (S1 only, removed before merge) ---
+// Kept apart from Config so the permanent config and its tests stay untouched.
+
+export interface SpikeConfig {
+  /** Total length of the spike stream run, in ms. */
+  durationMs: number;
+  /** Delay between two streamed tokens, in ms. */
+  tokenIntervalMs: number;
+  /** Delay between two progress writes to Firestore, in ms. */
+  progressIntervalMs: number;
+}
+
+export const SPIKE_DEFAULTS: SpikeConfig = {
+  durationMs: 30_000,
+  tokenIntervalMs: 200,
+  progressIntervalMs: 2_000,
+};
+
+export function loadSpikeConfig(env: Env = process.env): SpikeConfig {
+  return {
+    durationMs: positiveInt("SPIKE_DURATION_MS", env.SPIKE_DURATION_MS, SPIKE_DEFAULTS.durationMs),
+    tokenIntervalMs: positiveInt(
+      "SPIKE_TOKEN_INTERVAL_MS",
+      env.SPIKE_TOKEN_INTERVAL_MS,
+      SPIKE_DEFAULTS.tokenIntervalMs,
+    ),
+    progressIntervalMs: positiveInt(
+      "SPIKE_PROGRESS_INTERVAL_MS",
+      env.SPIKE_PROGRESS_INTERVAL_MS,
+      SPIKE_DEFAULTS.progressIntervalMs,
+    ),
+  };
+}
