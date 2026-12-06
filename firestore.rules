@@ -1,9 +1,25 @@
 rules_version = '2';
 
-// All client access is denied until per-collection rules land in S3/S4.
-// Servers (Cloud Functions via the Admin SDK) bypass these rules.
+// Client (browser) access rules. Servers (Cloud Functions via the Admin SDK)
+// bypass these rules entirely, which is how every write happens: the browser
+// never writes to Firestore (CLAUDE.md, D20).
+//
+// Firestore denies anything no rule allows, so only the reads listed below are
+// possible. Server-only collections (hlConnections, oauthStates) have no rule
+// and are therefore unreadable from any client.
+// Projects rules come in S4.
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // A user's connected HighLevel sub-accounts (name + status, no tokens).
+    // The signed-in owner may get one or list them all; no client writes.
+    match /users/{uid}/locations/{locationId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Everything else, including hlConnections (tokens) and oauthStates
+    // (one-time nonces): no client reads or writes.
     match /{document=**} {
       allow read, write: if false;
     }
