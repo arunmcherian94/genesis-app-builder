@@ -35,6 +35,8 @@
 //     (still valid for its lifetime).
 //   - invalid_grant, refresh token unchanged → mark both documents
 //     needs_reconnect. If it changed, someone else rotated it: loop and read.
+//   - invalid_client (our client ID/secret rejected) → release the lock, keep
+//     status connected, log an error, throw misconfigured.
 //   - Transient error → release the lock if ours, keep status, throw upstream.
 import { randomUUID } from "node:crypto";
 
@@ -47,8 +49,9 @@ export type { TokenSet };
 
 /**
  * Calls HighLevel's token endpoint with a refresh token. A rejection whose
- * `kind` is "invalid_grant" is permanent (refresh token dead); anything else
- * is treated as transient.
+ * `kind` is "invalid_grant" is permanent (refresh token dead);
+ * "invalid_client" means our client credentials are wrong (configuration,
+ * the refresh token is untouched); anything else is treated as transient.
  */
 export type RefreshFn = (refreshToken: string) => Promise<TokenSet>;
 
@@ -59,6 +62,8 @@ export type TokenErrorKind =
   | "reconnect_required"
   /** Another caller held the refresh lock for the whole wait. */
   | "busy"
+  /** HighLevel rejected our client ID/secret: a configuration error, not the user's. */
+  | "misconfigured"
   /** HighLevel's token endpoint failed (network, 5xx, ...). */
   | "upstream";
 
@@ -246,6 +251,13 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
         throw new TokenError("reconnect_required", "HighLevel rejected the refresh token");
       }
       await releaseLock(uid, locationId, lockId);
+      if (kind === "invalid_client") {
+        // Our credentials, not the user's grant: keep the connection
+        // `connected` (marking it broken would make every user reconnect
+        // for an operator mistake) and log it as an error.
+        logger.error("hl.refresh", { uid, locationId, outcome: "client_rejected", latencyMs: now() - started });
+        throw new TokenError("misconfigured", "HighLevel rejected the app's client credentials");
+      }
       // Only the error kind is logged: upstream messages are not trusted to be token-free.
       logLine("upstream_error", { errorKind: kind ?? "unknown" });
       throw new TokenError("upstream", "HighLevel token refresh failed");

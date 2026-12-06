@@ -94,6 +94,23 @@ describe("token client", () => {
     }
   });
 
+  it("400/401 with invalid_client or unauthorized_client are invalid_client (configuration)", async () => {
+    for (const status of [400, 401]) {
+      for (const error of ["invalid_client", "unauthorized_client"]) {
+        const fetch = fakeFetch(status, { error, access_token: "leak" });
+        const err = await errorOf(refreshToken("r", CREDS, opts(fetch)));
+        expect(err.kind).toBe("invalid_client");
+        expect(err.status).toBe(status);
+        expect(err.message).not.toContain("leak");
+      }
+    }
+    // Any other 400/401 body (other code, no code, not JSON) stays invalid_grant.
+    for (const body of [{ error: "invalid_request" }, {}, "not json", { error: 7 }]) {
+      const err = await errorOf(refreshToken("r", CREDS, opts(fakeFetch(400, body))));
+      expect(err.kind, JSON.stringify(body)).toBe("invalid_grant");
+    }
+  });
+
   it("network errors and timeouts are upstream", async () => {
     const down = vi.fn<FetchFn>(async () => {
       throw new TypeError("fetch failed");

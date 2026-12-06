@@ -46,11 +46,28 @@ export interface LocationLookupOptions {
 }
 
 /**
- * `invalid_grant`: HighLevel refused the code or refresh token (400/401); the
- * user must connect again. `upstream`: anything else (5xx, 429, network,
- * timeout, unreadable body); the grant may still be good.
+ * `invalid_client`: a 400/401 whose OAuth `error` is `invalid_client` or
+ * `unauthorized_client`, i.e. our client ID/secret (configuration) is wrong;
+ * the grant itself may be fine, so the connection must not be marked broken.
+ * `invalid_grant`: any other 400/401, HighLevel refused the code or refresh
+ * token; the user must connect again. `upstream`: anything else (5xx, 429,
+ * network, timeout, unreadable body); the grant may still be good.
  */
-export type HighLevelErrorKind = "invalid_grant" | "upstream";
+export type HighLevelErrorKind = "invalid_client" | "invalid_grant" | "upstream";
+
+/** OAuth `error` codes (RFC 6749 §5.2) that mean our client credentials are at fault. */
+const CLIENT_ERROR_CODES = new Set(["invalid_client", "unauthorized_client"]);
+
+/** The OAuth `error` code of a token-endpoint error body, if it has one. */
+function oauthErrorCode(text: string): string | undefined {
+  try {
+    const json: unknown = JSON.parse(text);
+    const code = (json as { error?: unknown } | null)?.error;
+    return typeof code === "string" ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export class HighLevelError extends Error {
   readonly kind: HighLevelErrorKind;
@@ -117,6 +134,11 @@ async function tokenRequest(
   }
 
   if (status === 400 || status === 401) {
+    const code = oauthErrorCode(text);
+    if (code !== undefined && CLIENT_ERROR_CODES.has(code)) {
+      // The code is one of two fixed strings, so it is safe in the message.
+      throw new HighLevelError("invalid_client", `token request rejected: ${code} (${status})`, status);
+    }
     throw new HighLevelError("invalid_grant", `token request rejected (${status})`, status);
   }
   if (status < 200 || status >= 300) {

@@ -188,6 +188,21 @@ describe("getAccessToken", () => {
     expect((await locRef().get()).data()).toMatchObject({ status: "connected" });
   });
 
+  it("invalid_client → configuration error: still connected, lock released, error logged, misconfigured", async () => {
+    await seed();
+    const refresh = vi.fn<RefreshFn>().mockRejectedValue(Object.assign(new Error("401"), { kind: "invalid_client" }));
+    expect(await kindOf(provider(refresh).getAccessToken(uid, LOC))).toBe("misconfigured");
+    expect(refresh).toHaveBeenCalledOnce();
+    expect((await connRef().get()).data()).toMatchObject({
+      status: "connected",
+      refreshToken: "refresh-old",
+      refreshLockId: null,
+      refreshLockUntil: null,
+    });
+    expect((await locRef().get()).data()).toMatchObject({ status: "connected" });
+    expect(logs.at(-1)).toMatchObject({ level: "error", fields: { outcome: "client_rejected" } });
+  });
+
   it("an error without a kind counts as transient", async () => {
     await seed();
     const refresh = vi.fn<RefreshFn>().mockRejectedValue(new TypeError("fetch failed"));
