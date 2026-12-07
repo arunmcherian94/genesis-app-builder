@@ -212,6 +212,7 @@ describe("loadConfig generation group", () => {
       lockTtlSeconds: 600,
       maxProjectBytes: 150_000,
       previewRequestTimeoutMs: 35_000,
+      llmStartRetries: 2,
     });
     expect(g.prices["claude-haiku-5-5"]).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
   });
@@ -240,6 +241,8 @@ describe("loadConfig generation group", () => {
     expect(() => loadConfig({ GENERATION_GENERATE_TIMEOUT_MS: "400000" })).toThrow(/must not exceed/);
     expect(() => loadConfig({ GENERATION_TIMEOUT_MS: "999999999" })).toThrow(/at most/);
     expect(() => loadConfig({ GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "60001" })).toThrow(/at most 60000/);
+    expect(() => loadConfig({ GENERATION_LLM_START_RETRIES: "6" })).toThrow(/GENERATION_LLM_START_RETRIES must be at most 5/);
+    expect(loadConfig({ GENERATION_LLM_START_RETRIES: "0" }).generation.llmStartRetries).toBe(0);
   });
 
   it("preview request timeout must outlast the gateway deadline", () => {

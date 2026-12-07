@@ -56,6 +56,8 @@ export interface GenerationConfig {
   maxRepairs: number;
   /** Most LLM calls in one run (the generate call included). */
   maxLlmCalls: number;
+  /** SDK retries of a call's start on 429, 529, 5xx and connection errors (a stream that fails midway is never retried). */
+  llmStartRetries: number;
   maxOutputTokensGenerate: number;
   maxOutputTokensRepair: number;
   /** Largest estimated input of one call, in tokens. */
@@ -194,6 +196,9 @@ export const MAX_READ_RETRY_ATTEMPTS = 5;
 /** Upper bound for GENERATION_PREVIEW_REQUEST_TIMEOUT_MS (60 s): a browser call should never wait longer. */
 export const MAX_PREVIEW_REQUEST_TIMEOUT_MS = 60_000;
 
+/** Upper bound for GENERATION_LLM_START_RETRIES: each retry waits, and all of it counts against the call's timeout. */
+export const MAX_LLM_START_RETRIES = 5;
+
 /** Upper bound for the whole generation run: well inside the function timeout (540 s). */
 export const MAX_GENERATION_TIMEOUT_MS = 540_000;
 
@@ -225,6 +230,7 @@ export const DEFAULTS = {
     promptMaxChars: 4000,
     maxRepairs: 2,
     maxLlmCalls: 3,
+    llmStartRetries: 2,
     maxOutputTokensGenerate: 16_000,
     maxOutputTokensRepair: 8000,
     maxInputTokens: 50_000,
@@ -377,6 +383,12 @@ function loadGeneration(env: Env): GenerationConfig {
     promptMaxChars: positiveInt("GENERATION_PROMPT_MAX_CHARS", env.GENERATION_PROMPT_MAX_CHARS, d.promptMaxChars),
     maxRepairs: nonNegativeInt("GENERATION_MAX_REPAIRS", env.GENERATION_MAX_REPAIRS, d.maxRepairs),
     maxLlmCalls: positiveInt("GENERATION_MAX_LLM_CALLS", env.GENERATION_MAX_LLM_CALLS, d.maxLlmCalls),
+    llmStartRetries: nonNegativeInt(
+      "GENERATION_LLM_START_RETRIES",
+      env.GENERATION_LLM_START_RETRIES,
+      d.llmStartRetries,
+      MAX_LLM_START_RETRIES,
+    ),
     maxOutputTokensGenerate: positiveInt(
       "GENERATION_MAX_OUTPUT_TOKENS_GENERATE",
       env.GENERATION_MAX_OUTPUT_TOKENS_GENERATE,
@@ -613,11 +625,12 @@ function positiveInt(
   return Number(raw);
 }
 
-/** Parses an integer of zero or more; a set but invalid value fails at startup. */
-function nonNegativeInt(name: string, value: string | undefined, fallback: number): number {
+/** Parses an integer of zero or more, optionally capped at `max`; a set but invalid value fails at startup. */
+function nonNegativeInt(name: string, value: string | undefined, fallback: number, max?: number): number {
   const raw = nonEmpty(value);
   if (raw === undefined) return fallback;
   if (!/^\d+$/.test(raw)) throw new Error(`${name} must be a non-negative integer`);
+  if (max !== undefined && Number(raw) > max) throw new Error(`${name} must be at most ${max}`);
   return Number(raw);
 }
 
