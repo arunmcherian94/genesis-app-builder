@@ -149,6 +149,155 @@ paths:
           $ref: "#/components/responses/ClientError"
         "500":
           $ref: "#/components/responses/Internal"
+  /v1/projects:
+    post:
+      operationId: createProject
+      summary: Create a project
+      description: |
+        Creates a project for the caller. `locationId` must be one of the caller's connected
+        sub-accounts and cannot be changed later. The server trims `name`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCreate"
+      responses:
+        "201":
+          description: The new project.
+          headers:
+            Location:
+              description: Path of the new project, `/v1/projects/{projectId}`.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+    get:
+      operationId: listProjects
+      summary: List the caller's projects
+      description: |
+        The caller's non-deleted projects, newest first, capped at the server setting
+        `PROJECTS_LIST_LIMIT` (default 100). Returned as an object so it can grow
+        additively (for example a cursor).
+      responses:
+        "200":
+          description: The caller's projects.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v1/projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      operationId: getProject
+      summary: Get a project
+      description: A project the caller owns that is not deleted; anything else is 404.
+      responses:
+        "200":
+          description: The project.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+    patch:
+      operationId: updateProject
+      summary: Rename or re-describe a project
+      description: |
+        Changes `name` and/or `description`. `locationId` cannot be changed, so sending it
+        is a 422. The server trims `name`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectUpdate"
+      responses:
+        "200":
+          description: The updated project.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: deleteProject
+      summary: Delete a project
+      description: Soft delete. The document is kept with `deletedAt` set and is no longer returned.
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
 components:
   securitySchemes:
     bearerAuth:
@@ -156,6 +305,14 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: A Firebase Auth ID token.
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9]{1,64}$"
   headers:
     XRequestId:
       description: Server-generated request ID (UUID). Also in the `requestId` of any problem body.
@@ -199,6 +356,72 @@ components:
             to exactly match the returned `state`, which ties this connect flow to the browser
             that started it (login-CSRF protection). `__session` is the only cookie Firebase
             Hosting forwards to functions.
+    ProjectName:
+      type: string
+      minLength: 1
+      maxLength: 80
+      pattern: "\\S"
+      description: Must contain at least one non-whitespace character; the server trims it.
+    ProjectDescription:
+      type: string
+      maxLength: 500
+    ProjectCreate:
+      type: object
+      additionalProperties: false
+      required: [name, locationId]
+      properties:
+        name:
+          $ref: "#/components/schemas/ProjectName"
+        description:
+          $ref: "#/components/schemas/ProjectDescription"
+        locationId:
+          type: string
+          pattern: "^[A-Za-z0-9]{1,64}$"
+    ProjectUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          $ref: "#/components/schemas/ProjectName"
+        description:
+          $ref: "#/components/schemas/ProjectDescription"
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, locationId, passVersion, latestSnapshotId, schemaVersion, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        locationId:
+          type: string
+        passVersion:
+          type: integer
+        latestSnapshotId:
+          type:
+            - string
+            - "null"
+        schemaVersion:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ProjectList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
     FieldError:
       type: object
       additionalProperties: false
@@ -264,6 +487,15 @@ components:
             $ref: "#/components/schemas/Problem"
     ValidationFailed:
       description: Valid JSON that breaks the schema. `errors[]` lists each field.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: No such resource for the caller (also used for other users' resources).
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
