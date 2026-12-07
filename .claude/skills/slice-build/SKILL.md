@@ -10,8 +10,15 @@ Build the slice described in `$ARGUMENTS`.
 - The spec exists and its status line says **Approved**, and it has a **How to verify by hand** section (if missing, draft one and ask the user to approve it).
 - You're on the slice branch (`feat/<slice-name>`), branched from an up-to-date `main`, with a clean working tree.
 
-## 1. Plan the tasks (this is the plan step: no code yet)
-Read the spec, `CLAUDE.md` and the code the slice touches. Produce one table:
+## 1. Plan (plan mode, read-only: no code yet)
+Enter plan mode (`EnterPlanMode`). Read the spec, `CLAUDE.md` and the code the slice touches. Write a design plan of one screen or so, covering only design that isn't already in the spec or `CLAUDE.md`. Skip a section that has nothing new and say so.
+
+1. **Data model:** every Firestore collection or field added or changed, one example document each, indexes, rules.
+2. **Contract:** `functions/openapi.yaml` changes (paths, schemas, status codes) and any stream event shapes.
+3. **Module map:** new files and what each one owns.
+4. **Config added:** names and defaults (each goes in `config.ts` and `.env.example`).
+5. **Open questions:** anything that needs the user's decision, asked now rather than mid-build.
+6. **Task table:**
 
 | Task | Goal | ACs covered | Files (create / modify) | Depends on | Complexity | Model | Group |
 |---|---|---|---|---|---|---|---|
@@ -25,7 +32,7 @@ Rules:
   - **complex → `opus`:** security-sensitive code (auth, tokens, OAuth, Firestore rules, gateway checks), concurrency (transactions, locks, single-flight refresh), the stream parser, or anything that shapes the design for later slices.
 - **Groups:** tasks in the same group run in parallel **only if their file lists don't overlap and neither depends on the other**. Everything else runs one after another. Number groups in execution order.
 
-Show the table and **stop. Wait for the user's OK** (they may change models, split or merge tasks).
+Present the plan with `ExitPlanMode` and **wait for the user's approval** (they may change the design, models, or split or merge tasks). Build nothing until it's approved.
 
 ## 2. Build
 For each group, in order:
