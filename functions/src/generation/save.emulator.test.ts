@@ -110,15 +110,16 @@ describe("loadContext", () => {
   it("returns the project, its files by path and the latest messages oldest first", async () => {
     await putFile("src/main.ts", "main");
     await putFile("src/App.vue", "app", "user");
-    for (let i = 1; i <= 4; i++) await putMessage(`m${i}`, NOW + i * 1000);
+    for (let i = 1; i <= 7; i++) await putMessage(`m${i}`, NOW + i * 1000);
 
+    // Reads twice the limit (6 of 7), so the prompt can drop errors and still fill its limit.
     const context = await repo.loadContext(uid, projectId, 3);
     expect(context?.project).toMatchObject({ id: projectId, passVersion: 1, hasUnsnapshottedEdits: false });
     expect(context?.files).toEqual([
       { path: "src/App.vue", content: "app", updatedBy: "user" },
       { path: "src/main.ts", content: "main", updatedBy: "generation" },
     ]);
-    expect(context?.history.map((m) => m.text)).toEqual(["m2", "m3", "m4"]);
+    expect(context?.history.map((m) => m.text)).toEqual(["m2", "m3", "m4", "m5", "m6", "m7"]);
     expect(context?.history[0]).toEqual({ role: "user", kind: "prompt", text: "m2" });
   });
 

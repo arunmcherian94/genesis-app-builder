@@ -148,6 +148,14 @@ describe("buildPrompt", () => {
     expect(block(buildPrompt(input({ history: [] })).messages[0]?.content ?? "", "history")).toBeNull();
   });
 
+  it("errors in the fetched window do not eat into the limit", () => {
+    const history: HistoryMessage[] = [];
+    for (let i = 1; i <= 4; i += 1) history.push({ role: "user", kind: "prompt", text: `prompt ${i}` });
+    for (let i = 1; i <= 4; i += 1) history.push({ role: "assistant", kind: "error", text: `failed ${i}` });
+    const text = block(buildPrompt(input({ history, historyLimit: 4 })).messages[0]?.content ?? "", "history") ?? "";
+    expect([...text.matchAll(/\nprompt (\d)\n/g)].map((m) => m[1])).toEqual(["1", "2", "3", "4"]);
+  });
+
   it("an empty project says so", () => {
     expect(block(buildPrompt(input({ files: [] })).messages[0]?.content ?? "", "project_files")).toBe(
       "(no files yet: this is a new project)",

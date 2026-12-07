@@ -263,7 +263,8 @@ export interface GenerationRepo {
   releaseLock(uid: string, generationId: string): Promise<boolean>;
   /**
    * The project (owned and not deleted, else null: the S4 404), its files and
-   * the latest `historyLimit` chat messages. Call it before createRun, which
+   * the latest chat messages (up to `historyLimit * HISTORY_FETCH_FACTOR`; the prompt
+   * trims them to `historyLimit` after dropping errors). Call it before createRun, which
    * adds the current prompt to the chat.
    */
   loadContext(uid: string, projectId: string, historyLimit: number): Promise<RunContext | null>;
@@ -306,6 +307,13 @@ function lockExpiryMs(data: DocumentData | undefined): number {
 
 const ROLES: ReadonlySet<string> = new Set<HistoryMessage["role"]>(["user", "assistant"]);
 const KINDS: ReadonlySet<string> = new Set<HistoryMessage["kind"]>(["prompt", "summary", "refusal", "error"]);
+
+/**
+ * loadContext reads this many times the history limit. The prompt drops
+ * `error` messages and keeps the last `limit` of the rest, so reading exactly
+ * `limit` could leave it short after a run of failures.
+ */
+export const HISTORY_FETCH_FACTOR = 2;
 
 /** A stored chat message as history, or null when malformed. */
 function toHistory(data: DocumentData): HistoryMessage | null {
@@ -425,7 +433,7 @@ export function firestoreGenerationRepo(db: () => Firestore, now: () => Date = (
       const [filesSnap, messagesSnap] = await Promise.all([
         ref.collection("files").get(),
         // ownerId filter + createdAt desc: the same query (and index) as the browser's chat listener.
-        ref.collection("messages").where("ownerId", "==", uid).orderBy("createdAt", "desc").limit(historyLimit).get(),
+        ref.collection("messages").where("ownerId", "==", uid).orderBy("createdAt", "desc").limit(historyLimit * HISTORY_FETCH_FACTOR).get(),
       ]);
       const files = filesSnap.docs
         .map((d): StoredFile => {
