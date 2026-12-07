@@ -17,6 +17,8 @@ import { requestLog } from "./middleware/requestLog.js";
 import { openApiValidation } from "./middleware/validation.js";
 import { callbackErrorRedirect, oauthRoutes } from "./oauth/routes.js";
 import type { OAuthDeps } from "./oauth/service.js";
+import { projectsRoutes } from "./projects/routes.js";
+import type { ProjectsDeps } from "./projects/service.js";
 
 type Health = components["schemas"]["Health"];
 
@@ -66,6 +68,12 @@ export interface AppDeps {
    * then the /v1/oauth routes are not mounted (404).
    */
   oauth?: OAuthDeps;
+  /**
+   * Projects (S4): Firestore repo and clock. Optional like `oauth`, so tests
+   * that don't exercise projects need no Firestore; when absent, the
+   * /v1/projects routes are not mounted (404).
+   */
+  projects?: ProjectsDeps;
 }
 
 /** The real API routes; each must be declared in openapi.yaml. */
@@ -76,6 +84,9 @@ export function mountApiRoutes(router: Router, config: Config, deps: AppDeps, lo
   router.use(meRoutes());
   if (deps.oauth !== undefined) {
     router.use(oauthRoutes({ config: config.highLevel, deps: deps.oauth, logger }, config.appBaseUrl));
+  }
+  if (deps.projects !== undefined) {
+    router.use(projectsRoutes({ deps: deps.projects, listLimit: config.projectsListLimit, logger }));
   }
 }
 
