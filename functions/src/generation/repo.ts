@@ -81,11 +81,14 @@ export type ActiveStatus = "generating" | "validating" | "repairing" | "saving";
 /** How a run ends (`cancelled` is reserved for Stop, out of scope). */
 export type FinalStatus = "completed" | "partial" | "failed" | "refused";
 
+/** Who last wrote a project file: a run, a hand save (S7) or a restore (S8). */
+export type FileAuthor = "generation" | "user" | "restore";
+
 /** A project file as stored at files/{encodePath(path)}. */
 export interface StoredFile {
   path: string;
   content: string;
-  updatedBy: "generation" | "user";
+  updatedBy: FileAuthor;
 }
 
 /** What a run starts from. */
@@ -314,6 +317,13 @@ export function lockBlocks(data: DocumentData | undefined, projectId: string, no
   return data !== undefined && data.projectId === projectId && lockExpiryMs(data) > nowMs;
 }
 
+const FILE_AUTHORS: ReadonlySet<string> = new Set<FileAuthor>(["generation", "user", "restore"]);
+
+/** A stored updatedBy value; an unknown one reads as "generation", the original author. */
+function fileAuthor(value: unknown): FileAuthor {
+  return typeof value === "string" && FILE_AUTHORS.has(value) ? (value as FileAuthor) : "generation";
+}
+
 const ROLES: ReadonlySet<string> = new Set<HistoryMessage["role"]>(["user", "assistant"]);
 const KINDS: ReadonlySet<string> = new Set<HistoryMessage["kind"]>(["prompt", "summary", "refusal", "error"]);
 
@@ -450,7 +460,7 @@ export function firestoreGenerationRepo(db: () => Firestore, now: () => Date = (
           return {
             path: String(data.path),
             content: String(data.content ?? ""),
-            updatedBy: data.updatedBy === "user" ? "user" : "generation",
+            updatedBy: fileAuthor(data.updatedBy),
           };
         })
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
