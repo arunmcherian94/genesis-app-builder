@@ -49,7 +49,9 @@ export function projectsRoutes(ctx: ProjectsContext): Router {
       );
       return;
     }
-    res.status(201).location(`/v1/projects/${outcome.project.id}`).json(outcome.project);
+    // Relative to the request URL (<base>/v1/projects), so it stays right when the API
+    // is served under a prefix such as the deployed function's /api.
+    res.status(201).location(`projects/${outcome.project.id}`).json(outcome.project);
   });
 
   router.get("/v1/projects", async (_req: Request, res: Response<ProjectList>) => {

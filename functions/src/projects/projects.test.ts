@@ -154,7 +154,11 @@ describe("POST /v1/projects", () => {
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
     });
-    expect(res.headers.location).toBe("/v1/projects/p1");
+    expect(res.headers.location).toBe("projects/p1");
+    // Resolves against the request URL, prefix included.
+    expect(new URL(res.headers.location as string, "https://fn.test/api/v1/projects").href).toBe(
+      "https://fn.test/api/v1/projects/p1",
+    );
     expect(s.projects.get("p1")).toMatchObject({ ownerId: "user-1", deletedAtMs: null });
     // The name is user content: never logged.
     expect(s.lines.join("\n")).not.toContain("Contact dashboard");
