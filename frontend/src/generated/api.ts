@@ -401,7 +401,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description HighLevel unreachable or the circuit breaker is open (`hl-upstream-error`); `Retry-After` says when to retry. */
+        /** @description Breaker open for this sub-account, token refresh busy or failing, or HighLevel rate-limiting it after retries; `Retry-After` says when to try again. */
         ServiceUnavailable: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
