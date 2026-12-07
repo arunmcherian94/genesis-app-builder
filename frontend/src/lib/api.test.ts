@@ -37,6 +37,11 @@ describe('apiFetch', () => {
     expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).has('Authorization')).toBe(false)
   })
 
+  it('returns undefined for 204 No Content instead of parsing a body', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
+    await expect(apiFetch<void>('/v1/projects/p1', { method: 'DELETE' })).resolves.toBeUndefined()
+  })
+
   it('turns problem+json into an ApiError with all fields', async () => {
     const problem = {
       type: 'https://example.test/problems/validation-failed',
