@@ -168,6 +168,10 @@ describe("projects", () => {
     await assertFails(getDocs(query(collection(ownerDb(), "projects"), where("ownerId", "==", OWNER))));
   });
 
+  it("owner can't list with only the deletedAt filter (could return other users' projects)", async () => {
+    await assertFails(getDocs(query(collection(ownerDb(), "projects"), where("deletedAt", "==", null))));
+  });
+
   it("owner can't list the whole collection", async () => {
     await assertFails(getDocs(collection(ownerDb(), "projects")));
   });
