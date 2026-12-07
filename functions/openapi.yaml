@@ -11,7 +11,8 @@ info:
     problem is an identifier URI under `https://genesis-app-builder-989e5.web.app/problems/`
     (`unauthenticated`, `forbidden`, `not-found`, `method-not-allowed`, `validation-failed`,
     `rate-limited`, `hl-not-connected`, `hl-reconnect-required`, `hl-upstream-error`,
-    `bad-request`, `internal`). The URIs are identifiers only; no page is served there.
+    `prompt-rejected`, `generation-in-progress`, `spend-cap-reached`, `budget-exceeded`,
+    `llm-unavailable`, `bad-request`, `internal`). The URIs are identifiers only; no page is served there.
     Every problem carries a `requestId` that matches the `X-Request-Id` response header.
     Any other client error (for example 413 or 415) is a problem with type `about:blank`
     and the HTTP status phrase as its title (the `4XX` response on each operation).
@@ -340,6 +341,63 @@ paths:
           $ref: "#/components/responses/ClientError"
         "500":
           $ref: "#/components/responses/Internal"
+  /v1/projects/{projectId}/generations:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: createGeneration
+      summary: Generate or change the app of a project from a prompt
+      description: |
+        Runs the generation workflow (gate, one streamed generation, validate and repair, save
+        with a snapshot) and streams its progress as server-sent events. Problems found before
+        the stream starts are ordinary problem responses: 404 (project missing, deleted or not
+        the caller's), 409 (`hl-not-connected`, `hl-reconnect-required`, `generation-in-progress`),
+        422 (`validation-failed`, `prompt-rejected`: over the configured length, a harmful
+        pattern or an injection phrase), 429 (`rate-limited`: hourly or daily limit) and 503
+        (`spend-cap-reached`). After that the status is 200 and the outcome is in the last event.
+
+        Each event is `id: <n>`, `event: <name>`, `data: <json>`, with an increasing id.
+        The events and their payload schemas: `meta` (GenerationMetaEvent, always first),
+        `stage` (GenerationStageEvent), `plan` (GenerationPlanEvent), `file_start`
+        (GenerationFileStartEvent), `token` (GenerationTokenEvent), `file_end`
+        (GenerationFileEndEvent), `heartbeat` (GenerationHeartbeatEvent, about every 15 s),
+        and last `done` (GenerationDoneEvent) or `error` (GenerationErrorEvent, a run that
+        failed with nothing applied; the same fields as a problem). A client that disconnects
+        does not stop the run: it finishes and is recorded in `projects/{id}/generations`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerationCreate"
+      responses:
+        "200":
+          description: The event stream.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/gateway/{resource}/{operation}:
     parameters:
       - name: resource
@@ -596,6 +654,209 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Project"
+    GenerationCreate:
+      type: object
+      additionalProperties: false
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          description: |
+            What to build or change. There is no maximum length here: the limit is
+            configuration, checked by the gate, which answers 422 `prompt-rejected`.
+    GenerationMetaEvent:
+      type: object
+      description: First event of the stream.
+      additionalProperties: false
+      required: [generationId, projectId, protocol]
+      properties:
+        generationId:
+          type: string
+        projectId:
+          type: string
+        protocol:
+          type: integer
+          const: 1
+    GenerationStageName:
+      type: string
+      enum: [checking, planning, generating, validating, repairing, saving]
+    GenerationStageEvent:
+      type: object
+      additionalProperties: false
+      required: [name, round]
+      properties:
+        name:
+          $ref: "#/components/schemas/GenerationStageName"
+        round:
+          type: integer
+          minimum: 0
+          description: 0 for the first generation, 1 and up for repair rounds.
+    GenerationPlan:
+      type: object
+      additionalProperties: false
+      required: [steps, files, apis, assumptions, provided]
+      properties:
+        steps:
+          type: array
+          items:
+            type: string
+        files:
+          type: array
+          items:
+            type: string
+        apis:
+          type: array
+          items:
+            type: string
+        assumptions:
+          type: array
+          items:
+            type: string
+        provided:
+          type: boolean
+          description: False when the model sent no `<plan>` block ("no plan provided").
+    GenerationPlanEvent:
+      $ref: "#/components/schemas/GenerationPlan"
+    GenerationFileStartEvent:
+      type: object
+      additionalProperties: false
+      required: [path, round]
+      properties:
+        path:
+          type: string
+        round:
+          type: integer
+          minimum: 0
+    GenerationTokenEvent:
+      type: object
+      additionalProperties: false
+      required: [path, text]
+      properties:
+        path:
+          type: string
+        text:
+          type: string
+          description: A piece of the file's content, in order.
+    GenerationFileEndEvent:
+      type: object
+      additionalProperties: false
+      required: [path, bytes]
+      properties:
+        path:
+          type: string
+        bytes:
+          type: integer
+          minimum: 0
+    GenerationHeartbeatEvent:
+      type: object
+      additionalProperties: false
+    ChangedFile:
+      type: object
+      additionalProperties: false
+      required: [path, change]
+      properties:
+        path:
+          type: string
+        change:
+          type: string
+          enum: [added, modified, deleted]
+    ValidationFailure:
+      type: object
+      additionalProperties: false
+      required: [path, rule, message]
+      properties:
+        path:
+          type: string
+        rule:
+          type: string
+        message:
+          type: string
+    GenerationUsageSummary:
+      type: object
+      additionalProperties: false
+      required: [inputTokens, outputTokens, costUsd, durationMs]
+      properties:
+        inputTokens:
+          type: integer
+          minimum: 0
+        outputTokens:
+          type: integer
+          minimum: 0
+        costUsd:
+          type: number
+          minimum: 0
+          description: Estimated cost, from a configured price table.
+        durationMs:
+          type: integer
+          minimum: 0
+    GenerationRefusal:
+      type: object
+      additionalProperties: false
+      required: [reason, examplePrompt]
+      properties:
+        reason:
+          type: string
+        examplePrompt:
+          type: string
+    GenerationDoneEvent:
+      type: object
+      description: Last event of a run that ended `completed`, `partial` or `refused`.
+      additionalProperties: false
+      required:
+        [generationId, status, reason, summary, refusal, snapshotId, changedFiles, scopes, failures, usage]
+      properties:
+        generationId:
+          type: string
+        status:
+          type: string
+          enum: [completed, partial, refused]
+        reason:
+          type: [string, "null"]
+          description: The problem type that cut the run short (for example `budget-exceeded`), or null.
+        summary:
+          type: [string, "null"]
+        refusal:
+          oneOf:
+            - $ref: "#/components/schemas/GenerationRefusal"
+            - type: "null"
+        snapshotId:
+          type: [string, "null"]
+        changedFiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChangedFile"
+        scopes:
+          type: array
+          items:
+            type: string
+        failures:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationFailure"
+        usage:
+          $ref: "#/components/schemas/GenerationUsageSummary"
+    GenerationErrorEvent:
+      type: object
+      description: |
+        Last event of a run that failed with nothing applied. The problem fields (RFC 9457)
+        plus the ID of the run.
+      additionalProperties: false
+      required: [type, title, status, detail, requestId, generationId]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        requestId:
+          type: string
+        generationId:
+          type: string
     FieldError:
       type: object
       additionalProperties: false
@@ -687,7 +948,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     Conflict:
-      description: "A state the user can fix: `hl-not-connected` or `hl-reconnect-required` (sub-account or missing scope)."
+      description: "A state the user can fix: `hl-not-connected` or `hl-reconnect-required` (sub-account or missing scope), or `generation-in-progress` (one run per user at a time)."
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -722,7 +983,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     ServiceUnavailable:
-      description: Breaker open for this sub-account, token refresh busy or failing, or HighLevel rate-limiting it after retries; `Retry-After` says when to try again.
+      description: Breaker open for this sub-account, token refresh busy or failing, HighLevel rate-limiting it after retries, or the daily spend cap reached (`spend-cap-reached`); `Retry-After` says when to try again.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
