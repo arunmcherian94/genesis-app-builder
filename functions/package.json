@@ -18,6 +18,9 @@
     "lint:api": "redocly lint openapi.yaml"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@babel/parser": "^8.1.5",
+    "@vue/compiler-sfc": "^3.5.47",
     "ajv": "^8.20.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",
