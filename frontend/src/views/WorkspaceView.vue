@@ -8,6 +8,7 @@ import ChatPanel from '@/components/workspace/ChatPanel.vue'
 import CodePanel from '@/components/workspace/CodePanel.vue'
 import PreviewPlaceholder from '@/components/workspace/PreviewPlaceholder.vue'
 import WorkspaceTopBar from '@/components/workspace/WorkspaceTopBar.vue'
+import { tabsToKeepAfterRun } from '@/components/workspace/chatRun'
 import { useGeneration } from '@/composables/useGeneration'
 import { useLocations } from '@/composables/useLocations'
 import { useMessages } from '@/composables/useMessages'
@@ -31,6 +32,12 @@ useUnsavedGuard(files.anyDirty)
 // The editor follows the file being written.
 watch(gen.lastStartedFile, (path) => {
   if (path !== null) files.openTab(path)
+})
+
+// A run ended: close the tabs of files it streamed but did not write. The files it wrote stay
+// open until the files snapshot brings them in (it usually lands after `done`).
+watch(gen.outcome, (outcome) => {
+  if (outcome !== null) files.reconcileTabs(tabsToKeepAfterRun(outcome))
 })
 
 const location = computed(

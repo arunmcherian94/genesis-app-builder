@@ -1,3 +1,4 @@
+import type { DeepReadonly } from 'vue'
 import type { GenerationRecord, RunOutcome, RunSummary } from '@/composables/useGeneration'
 import type { MessageItem } from '@/composables/useMessages'
 
@@ -50,4 +51,14 @@ export function retryButtonState(retryInSeconds: number, dirty: boolean): RetryB
     label: waiting ? `Retry in ${retryInSeconds}s` : 'Retry',
     hint: dirty ? UNSAVED_HINT : null,
   }
+}
+
+/**
+ * The tabs to keep open when a run ends, before the files snapshot catches up: the files a `done`
+ * run added or modified (their snapshot is on its way). A refused or failed run writes nothing,
+ * so nothing is kept and the tabs of files it only streamed close at once.
+ */
+export function tabsToKeepAfterRun(outcome: DeepReadonly<RunOutcome>): string[] {
+  if (outcome.kind !== 'done') return []
+  return outcome.event.changedFiles.filter((f) => f.change !== 'deleted').map((f) => f.path)
 }

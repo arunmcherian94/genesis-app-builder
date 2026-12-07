@@ -156,18 +156,52 @@ describe('useWorkspaceFiles', () => {
     expect(api.displayed('src/App.vue')).toBe('old')
   })
 
-  it('a streamed new file that is never saved leaves the tabs when the run ends', async () => {
+  it("done before the snapshot keeps the new file's tab", async () => {
     const { api, buffers } = mount()
     send([['src/App.vue', 'a']])
     buffers.set('src/New.vue', 'n')
     api.openTab('src/New.vue')
     await nextTick()
-    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/New.vue'])
     // A snapshot during the run keeps the tab: the file is still being streamed.
     send([['src/App.vue', 'a']])
     expect(api.openTabs.value).toEqual(['src/App.vue', 'src/New.vue'])
-    buffers.clear() // the run ended without saving it
+    // `done` (which added it) lands first: the buffers are gone, the snapshot is not here yet.
+    buffers.clear()
+    api.reconcileTabs(['src/New.vue'])
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/New.vue'])
+    expect(api.activeTab.value).toBe('src/New.vue')
+    send([
+      ['src/App.vue', 'a'],
+      ['src/New.vue', 'n'],
+    ])
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/New.vue'])
+  })
+
+  it('a streamed file that failed validation closes when its snapshot arrives without it', async () => {
+    const { api, buffers } = mount()
+    send([['src/App.vue', 'a']])
+    buffers.set('src/Bad.vue', 'oops')
+    api.openTab('src/Bad.vue')
     await nextTick()
+    buffers.clear()
+    api.reconcileTabs(['src/Bad.vue']) // listed by the run, but not written
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/Bad.vue'])
+    send([['src/App.vue', 'a2']])
+    expect(api.openTabs.value).toEqual(['src/App.vue'])
+    expect(api.activeTab.value).toBe('src/App.vue')
+  })
+
+  it('refused run closes streamed tabs right away', async () => {
+    const { api, buffers } = mount()
+    send([['src/App.vue', 'a']])
+    buffers.set('src/New.vue', 'n')
+    api.openTab('src/New.vue')
+    await nextTick()
+    buffers.clear()
+    await nextTick()
+    // Emptied buffers alone close nothing; the end-of-run reconcile does.
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/New.vue'])
+    api.reconcileTabs([])
     expect(api.openTabs.value).toEqual(['src/App.vue'])
     expect(api.activeTab.value).toBe('src/App.vue')
   })

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerationRecord, RunOutcome } from '@/composables/useGeneration'
-import { retryButtonState, showLiveSummary, summaryFromRecord, UNSAVED_HINT } from './chatRun'
+import {
+  retryButtonState,
+  showLiveSummary,
+  summaryFromRecord,
+  tabsToKeepAfterRun,
+  UNSAVED_HINT,
+} from './chatRun'
 
 function rec(status: GenerationRecord['status']): GenerationRecord {
   return {
@@ -81,5 +87,26 @@ describe('retryButtonState', () => {
       hint: UNSAVED_HINT,
     })
     expect(retryButtonState(5, true)).toMatchObject({ disabled: true, label: 'Retry in 5s' })
+  })
+})
+
+describe('tabsToKeepAfterRun', () => {
+  it('keeps the added and modified files of a done run', () => {
+    const outcome: RunOutcome = {
+      ...done,
+      event: {
+        ...done.event,
+        changedFiles: [
+          { path: 'src/New.vue', change: 'added' },
+          { path: 'src/App.vue', change: 'modified' },
+          { path: 'src/Old.vue', change: 'deleted' },
+        ],
+      },
+    }
+    expect(tabsToKeepAfterRun(outcome)).toEqual(['src/New.vue', 'src/App.vue'])
+  })
+  it('keeps nothing after a refusal or an error', () => {
+    expect(tabsToKeepAfterRun({ kind: 'refused', reason: null, examplePrompt: null })).toEqual([])
+    expect(tabsToKeepAfterRun({ kind: 'error', problem: { title: 't', status: 500 } })).toEqual([])
   })
 })
