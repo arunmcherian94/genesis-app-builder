@@ -11,6 +11,12 @@ const DEFAULT_OAUTH_BINDING_MAX_AGE_SECONDS = 600
 const DEFAULT_OAUTH_AUTHORIZE_HOSTS = 'marketplace.gohighlevel.com'
 const DEFAULT_DEV_AUTH_EMULATOR_URL = 'http://127.0.0.1:9099'
 const DEFAULT_DEV_FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+// Until the generation stream's response headers arrive: the gate, the run claim and a cold start.
+const DEFAULT_GENERATION_CONNECT_TIMEOUT_MS = 30_000
+// No bytes on the stream for this long ends it as interrupted: three missed 15 s heartbeats.
+const DEFAULT_GENERATION_IDLE_TIMEOUT_MS = 45_000
+// Chat messages (and generation records) shown in the workspace, newest first.
+const DEFAULT_CHAT_HISTORY_LIMIT = 20
 
 function positiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw)
@@ -26,6 +32,31 @@ export const apiTimeoutMs: number = positiveInt(
   import.meta.env.VITE_API_TIMEOUT_MS,
   DEFAULT_API_TIMEOUT_MS,
 )
+
+export const generationConnectTimeoutMs: number = positiveInt(
+  import.meta.env.VITE_GENERATION_CONNECT_TIMEOUT_MS,
+  DEFAULT_GENERATION_CONNECT_TIMEOUT_MS,
+)
+
+export const generationIdleTimeoutMs: number = positiveInt(
+  import.meta.env.VITE_GENERATION_IDLE_TIMEOUT_MS,
+  DEFAULT_GENERATION_IDLE_TIMEOUT_MS,
+)
+
+export const chatHistoryLimit: number = positiveInt(
+  import.meta.env.VITE_CHAT_HISTORY_LIMIT,
+  DEFAULT_CHAT_HISTORY_LIMIT,
+)
+
+// Starter prompts offered in the prompt box while a project has no files.
+export const STARTER_TEMPLATES: readonly string[] = [
+  'Build a contact dashboard with search and a list of upcoming appointments',
+  'Recent conversations; open a contact to see details and history',
+]
+
+// Files the server writes itself on every generation; the editor keeps them read-only.
+// Keep in step with SERVER_OWNED_PATHS in functions/src/generation/validator.ts.
+export const SERVER_OWNED_PATHS: readonly string[] = ['src/lib/highlevel.ts', 'app.manifest.json']
 
 // Firebase web app config. These values are public by design (they identify the project).
 export const firebaseConfig = {
