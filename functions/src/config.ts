@@ -2,11 +2,15 @@
 // process.env with a default here; nothing else reads process.env directly.
 // Each key is documented in .env.example.
 
+import type { MemoryOption } from "firebase-functions/v2/options";
+
 export interface Config {
   /** Region for every function (setGlobalOptions). */
   region: string;
   /** Maximum run time of a single function invocation, in seconds. */
   timeoutSeconds: number;
+  /** Memory of every function (setGlobalOptions); one of MEMORY_OPTIONS. */
+  memory: MemoryOption;
   /**
    * Origins allowed to call the API from a browser. Each entry is an exact
    * origin or a pattern where `*` stands for one DNS-label fragment.
@@ -39,6 +43,19 @@ export interface ModelPrice {
   cacheRead: number;
   cacheWrite: number;
 }
+
+/** Memory sizes a 2nd-gen function accepts (the type firebase-functions exports). */
+export const MEMORY_OPTIONS = [
+  "128MiB",
+  "256MiB",
+  "512MiB",
+  "1GiB",
+  "2GiB",
+  "4GiB",
+  "8GiB",
+  "16GiB",
+  "32GiB",
+] as const satisfies readonly MemoryOption[];
 
 export const EFFORT_LEVELS = ["low", "medium", "high"] as const;
 export type Effort = (typeof EFFORT_LEVELS)[number];
@@ -205,6 +222,8 @@ export const MAX_GENERATION_TIMEOUT_MS = 540_000;
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
+  // Default is 256 MiB; a streaming run plus the Anthropic SDK is tighter.
+  memory: "512MiB" as MemoryOption,
   // Deliberate low cap for now (D34): bounds the cost of a flood; during one,
   // real users may see slow or failed requests.
   maxInstances: 10,
@@ -313,6 +332,7 @@ export function loadConfig(env: Env = process.env): Config {
       DEFAULTS.timeoutSeconds,
       MAX_FUNCTION_TIMEOUT_SECONDS,
     ),
+    memory: memoryOption(env.FUNCTION_MEMORY, DEFAULTS.memory),
     corsAllowedOrigins: originList(env.CORS_ALLOWED_ORIGINS) ?? [
       ...DEFAULTS.corsAllowedOrigins,
     ],
@@ -480,6 +500,15 @@ function loadGeneration(env: Env): GenerationConfig {
     }
   }
   return config;
+}
+
+function memoryOption(value: string | undefined, fallback: MemoryOption): MemoryOption {
+  const raw = nonEmpty(value);
+  if (raw === undefined) return fallback;
+  if (!(MEMORY_OPTIONS as readonly string[]).includes(raw)) {
+    throw new Error(`FUNCTION_MEMORY must be one of ${MEMORY_OPTIONS.join(", ")}`);
+  }
+  return raw as MemoryOption;
 }
 
 function effort(value: string | undefined, fallback: Effort): Effort {

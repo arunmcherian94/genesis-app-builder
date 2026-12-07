@@ -75,6 +75,7 @@ function tokens(): TokenProvider {
 setGlobalOptions({
   region: config.region,
   timeoutSeconds: config.timeoutSeconds,
+  memory: config.memory,
   // Cost ceiling under a flood (FUNCTION_MAX_INSTANCES, D34).
   maxInstances: config.maxInstances,
 });

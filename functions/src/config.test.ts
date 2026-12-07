@@ -13,6 +13,7 @@ describe("loadConfig", () => {
     expect(loadConfig({})).toEqual({
       region: "asia-south1",
       timeoutSeconds: 540,
+      memory: "512MiB",
       corsAllowedOrigins: [...DEFAULTS.corsAllowedOrigins],
       maxInstances: 10,
       jsonBodyLimitBytes: 102400,
@@ -85,6 +86,12 @@ describe("loadConfig", () => {
     expect(() =>
       loadConfig({ HL_REQUEST_TIMEOUT_MS: "20000", HL_REFRESH_LOCK_SECONDS: "41" }),
     ).not.toThrow();
+  });
+
+  it("defaults memory to 512MiB and rejects unknown sizes", () => {
+    expect(loadConfig({}).memory).toBe("512MiB");
+    expect(loadConfig({ FUNCTION_MEMORY: "1GiB" }).memory).toBe("1GiB");
+    expect(() => loadConfig({ FUNCTION_MEMORY: "500MiB" })).toThrow("FUNCTION_MEMORY must be one of");
   });
 
   it("treats blank values as unset", () => {
