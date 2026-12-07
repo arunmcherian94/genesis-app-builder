@@ -412,6 +412,7 @@ export interface components {
             title: string;
             status: number;
             detail: string;
+            instance: string;
             requestId: string;
             generationId: string;
         };
