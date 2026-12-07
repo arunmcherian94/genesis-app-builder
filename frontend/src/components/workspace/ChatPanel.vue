@@ -50,6 +50,11 @@ async function onSend(text: string) {
   await props.gen.send(text)
 }
 
+// Like Send, Retry waits until unsaved edits are saved or discarded (the button is disabled too).
+async function onRetry() {
+  if (!props.dirty) await props.gen.retry()
+}
+
 // Keep the newest content in view as messages and run content arrive.
 async function scrollToEnd() {
   await nextTick()
@@ -114,7 +119,8 @@ watch(
         :problem="outcome.problem"
         :can-retry="gen.canRetry.value"
         :retry-in-seconds="gen.retryInSeconds.value"
-        @retry="gen.retry()"
+        :dirty="dirty"
+        @retry="onRetry"
       />
     </div>
     <div class="shrink-0 border-t p-3">

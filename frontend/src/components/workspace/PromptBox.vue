@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { STARTER_TEMPLATES } from '@/config'
+import { UNSAVED_HINT } from './chatRun'
 
 const props = defineProps<{
   running: boolean
@@ -47,7 +48,7 @@ function submit() {
       @keydown.enter.meta.prevent="submit"
     />
     <div class="flex items-center justify-between gap-2">
-      <p v-if="dirty" class="text-xs text-muted-foreground">Save or discard your changes first</p>
+      <p v-if="dirty" class="text-xs text-muted-foreground">{{ UNSAVED_HINT }}</p>
       <span v-else />
       <Button type="submit" size="sm" :disabled="!canSend">
         {{ running ? 'Working...' : 'Send' }}

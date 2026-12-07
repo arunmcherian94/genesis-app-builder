@@ -27,3 +27,27 @@ export function showLiveSummary(
   const id = outcome.event.generationId
   return !messages.some((m) => m.kind === 'summary' && m.generationId === id)
 }
+
+/** Why Send and Retry are blocked while the editor holds unsaved edits (spec S7, small call d). */
+export const UNSAVED_HINT = 'Save or discard your changes first'
+
+/** How the error card's Retry button looks, once the card offers Retry at all. */
+export interface RetryButtonState {
+  disabled: boolean
+  label: string
+  /** Shown next to the button while it is blocked by unsaved edits. */
+  hint: string | null
+}
+
+/**
+ * Retry is blocked while a Retry-After countdown runs, and, like Send, while any file has unsaved
+ * edits: the run must build on what is saved.
+ */
+export function retryButtonState(retryInSeconds: number, dirty: boolean): RetryButtonState {
+  const waiting = retryInSeconds > 0
+  return {
+    disabled: waiting || dirty,
+    label: waiting ? `Retry in ${retryInSeconds}s` : 'Retry',
+    hint: dirty ? UNSAVED_HINT : null,
+  }
+}

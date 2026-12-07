@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerationRecord, RunOutcome } from '@/composables/useGeneration'
-import { showLiveSummary, summaryFromRecord } from './chatRun'
+import { retryButtonState, showLiveSummary, summaryFromRecord, UNSAVED_HINT } from './chatRun'
 
 function rec(status: GenerationRecord['status']): GenerationRecord {
   return {
@@ -60,5 +60,26 @@ describe('showLiveSummary', () => {
   it('is false for no outcome and for non-done outcomes', () => {
     expect(showLiveSummary(null, [])).toBe(false)
     expect(showLiveSummary({ kind: 'refused', reason: null, examplePrompt: null }, [])).toBe(false)
+  })
+})
+
+describe('retryButtonState', () => {
+  it('is enabled with no countdown and nothing unsaved', () => {
+    expect(retryButtonState(0, false)).toEqual({ disabled: false, label: 'Retry', hint: null })
+  })
+  it('counts down while Retry-After runs', () => {
+    expect(retryButtonState(12, false)).toEqual({
+      disabled: true,
+      label: 'Retry in 12s',
+      hint: null,
+    })
+  })
+  it('is blocked with the Send hint while files are dirty', () => {
+    expect(retryButtonState(0, true)).toEqual({
+      disabled: true,
+      label: 'Retry',
+      hint: UNSAVED_HINT,
+    })
+    expect(retryButtonState(5, true)).toMatchObject({ disabled: true, label: 'Retry in 5s' })
   })
 })
