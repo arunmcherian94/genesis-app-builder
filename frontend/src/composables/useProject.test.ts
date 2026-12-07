@@ -46,10 +46,31 @@ describe('useProject', () => {
   it('loads the project', () => {
     const api = mount()
     expect(subs[0]!.path).toBe('projects/p1')
-    subs[0]!.next(snap({ name: 'Dash', locationId: 'L1', deletedAt: null }))
-    expect(api.project.value).toEqual({ id: 'p1', name: 'Dash', locationId: 'L1' })
+    subs[0]!.next(
+      snap({
+        name: 'Dash',
+        locationId: 'L1',
+        deletedAt: null,
+        passVersion: 3,
+        latestSnapshotId: 's9',
+      }),
+    )
+    expect(api.project.value).toEqual({
+      id: 'p1',
+      name: 'Dash',
+      locationId: 'L1',
+      passVersion: 3,
+      latestSnapshotId: 's9',
+    })
     expect(api.loading.value).toBe(false)
     expect(api.notFound.value).toBe(false)
+  })
+
+  it('missing passVersion and latestSnapshotId fall back to 0 and null', () => {
+    const api = mount()
+    subs[0]!.next(snap({ name: 'Dash', locationId: 'L1', deletedAt: null, passVersion: 'x' }))
+    expect(api.project.value?.passVersion).toBe(0)
+    expect(api.project.value?.latestSnapshotId).toBeNull()
   })
 
   it('missing project → not found', () => {

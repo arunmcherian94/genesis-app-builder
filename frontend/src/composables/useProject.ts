@@ -7,6 +7,10 @@ export interface ProjectDetail {
   id: string
   name: string
   locationId: string
+  /** Bumped by the server on every applied run and restore; the preview fetches a new pass then. */
+  passVersion: number
+  /** The snapshot the project's files match now (marked "Current" in the Snapshots sheet). */
+  latestSnapshotId: string | null
 }
 
 /**
@@ -49,6 +53,9 @@ export function useProject(projectId: string) {
             id: snap.id,
             name: typeof data.name === 'string' ? data.name : '',
             locationId: typeof data.locationId === 'string' ? data.locationId : '',
+            passVersion: Number.isInteger(data.passVersion) ? (data.passVersion as number) : 0,
+            latestSnapshotId:
+              typeof data.latestSnapshotId === 'string' ? data.latestSnapshotId : null,
           }
           notFound.value = false
         }
