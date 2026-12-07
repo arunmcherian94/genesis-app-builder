@@ -126,3 +126,14 @@ describe("releaseLock", () => {
     expect(await claim("g2")).toEqual({ ok: true });
   });
 });
+
+describe("addSpend", () => {
+  it("concurrent adds all count, on today's UTC document", async () => {
+    // A day of its own: the spend document is shared by every user.
+    nowMs = NOW + 40 * DAY_MS;
+    await Promise.all([repo.addSpend(0.25), repo.addSpend(0.5), repo.addSpend(0.25), repo.addSpend(0)]);
+    expect((await db.doc(`spend/${utcDayKey(nowMs)}`).get()).data()).toEqual({ usd: 1 });
+    await expect(repo.addSpend(-1)).rejects.toThrow();
+    await expect(repo.addSpend(Number.NaN)).rejects.toThrow();
+  });
+});
