@@ -1,0 +1,92 @@
+# CI (S3b): runs the existing checks on every PR and every push to main.
+# No secrets: tests mock HighLevel and Anthropic, and the emulator tests use the
+# fake `demo-genesis` project, which needs no login.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer run on the same branch or PR cancels the older one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  # Same version as the local CLI, so the emulator behaves the same in CI.
+  FIREBASE_TOOLS_VERSION: "15.38.1"
+
+jobs:
+  functions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run lint:api
+      # Fails if the generated types in either folder don't match openapi.yaml.
+      - run: npm run check:types
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # ci:lint lints without --fix, so CI never fixes code silently.
+      - run: npm run ci:lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build-only
+
+  rules:
+    # Firestore rules tests + the transaction tests that need a real Firestore
+    # (oauth/refresh, oauth/repo), on the local emulator.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      # The Firestore emulator is a Java program.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Cache the emulator download
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ env.FIREBASE_TOOLS_VERSION }}
+      - run: npm install -g firebase-tools@${{ env.FIREBASE_TOOLS_VERSION }}
+      - run: npm ci
+        working-directory: functions
+      - run: npm run test:rules
+        working-directory: functions
