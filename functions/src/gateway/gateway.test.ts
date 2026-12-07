@@ -550,9 +550,13 @@ describe("audit", () => {
     expect(res.status).toBe(200);
     const phone = await s.call("contacts.search", p, { query: "+1 415 555 0100" });
     expect(phone.status).toBe(200);
+    const name = await s.call("contacts.search", p, { query: "Jane Doe", pageLimit: 5 });
+    expect(name.status).toBe(200);
 
     const lines = s.gatewayLines();
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
+    // Free text is logged as its length; other params stay (redacted).
+    expect(lines[2]?.fields).toMatchObject({ params: { queryLength: 8, pageLimit: 5 } });
     const claims = await verifyPass(PASS_SECRET, p, NOW);
     expect(lines[0]).toMatchObject({
       level: "info",
@@ -567,7 +571,7 @@ describe("audit", () => {
         hlStatus: 200,
         attempts: 1,
         durationMs: expect.any(Number),
-        params: { query: "a***@example.com" },
+        params: { queryLength: "ada.lovelace@example.com".length },
       },
     });
 
@@ -576,6 +580,7 @@ describe("audit", () => {
     expect(logged).not.toContain(p);
     expect(logged).not.toContain("ada.lovelace@example.com");
     expect(logged).not.toContain("415 555 0100");
+    expect(logged).not.toContain("Jane Doe");
     // No response body either.
     expect(logged).not.toContain("Ada");
   });

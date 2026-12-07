@@ -204,10 +204,24 @@ export async function callGateway(ctx: GatewayContext, call: GatewayCall): Promi
       hlStatus: audit.hlStatus,
       attempts: audit.attempts,
       durationMs: nowOf(ctx) - started,
-      ...(audit.params !== undefined ? { params: redact(audit.params) } : {}),
+      ...(audit.params !== undefined ? { params: auditParams(audit.params) } : {}),
       ...(audit.errors !== undefined ? { errors: audit.errors } : {}),
     });
   }
+}
+
+/** Free-text params: names, phones, emails typed by a person; never logged in clear. */
+const FREE_TEXT_PARAMS = ["query"];
+
+/** The params for the audit line: free text as its length only, the rest through redact(). */
+function auditParams(params: unknown): unknown {
+  if (typeof params !== "object" || params === null || Array.isArray(params)) return redact(params);
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (FREE_TEXT_PARAMS.includes(key) && typeof value === "string") out[`${key}Length`] = value.length;
+    else out[key] = redact(value);
+  }
+  return out;
 }
 
 const fail = (failure: GatewayFailure): GatewayOutcome => ({ ok: false, failure });
