@@ -167,7 +167,9 @@ paths:
           description: The new project.
           headers:
             Location:
-              description: Path of the new project, `/v1/projects/{projectId}`.
+              description: >-
+                URI of the new project, relative to the request URL: `projects/{projectId}`,
+                which resolves to `<server>/v1/projects/{projectId}`.
               schema:
                 type: string
             X-Request-Id:
