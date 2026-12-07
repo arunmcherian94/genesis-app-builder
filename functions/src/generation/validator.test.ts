@@ -239,13 +239,24 @@ describe("validateFiles", () => {
       "src/f2.ts": "export const g = window.fetch.bind(window);",
       "src/u1.ts": 'export const u = "//cdn.example.com/x.js";',
       "src/u2.ts": "export const v = `//api.test/x`;",
+      "src/f3.ts": "export const h = globalThis[\"fetch\"];",
     });
     expect(result.failures.filter((f) => f.rule === "network-access").map((f) => f.path)).toEqual([
       "src/f1.ts",
       "src/f2.ts",
       "src/u1.ts",
       "src/u2.ts",
+      "src/f3.ts",
     ]);
+  });
+
+  it("network-access: the word fetch in UI text is fine", () => {
+    const result = run({
+      "src/w1.ts": 'export const msg = "Failed to fetch contacts.";',
+      "src/w2.ts": "export const msg2 = \"Couldn't fetch. Try again.\";",
+      "src/w3.ts": 'export const msg3 = "Error: fetch failed";',
+    });
+    expect(result.failures.filter((f) => f.rule === "network-access")).toEqual([]);
   });
 
   it("network-access: fetch in notes (.md) is fine, and the server-owned module may use it", () => {

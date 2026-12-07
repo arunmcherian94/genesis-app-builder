@@ -351,8 +351,12 @@ export const RULES: readonly Rule[] = [
     },
   },
   patternRule("network-access", (path) => !path.endsWith(".md"), [
-    // Any bare `fetch` (a call, `window.fetch`, `const f = fetch`), not only a direct call.
-    { re: /\bfetch\b/, message: "uses fetch; reach HighLevel only through the functions in src/lib/highlevel.ts." },
+    // `fetch` used as code (a call, `fetch.bind`, `window.fetch`, `const f = fetch`,
+    // `window["fetch"]`), not the English word in UI text ("Failed to fetch contacts.").
+    {
+      re: /\bfetch\s*(?:\(|\.[a-z]|\)|;)|(?:=|\(|\.|&&|\|\|)\s*fetch\b|\[\s*['"`]fetch['"`]\s*\]/,
+      message: "uses fetch; reach HighLevel only through the functions in src/lib/highlevel.ts.",
+    },
     { re: /\bXMLHttpRequest\b/, message: "uses XMLHttpRequest; reach HighLevel only through src/lib/highlevel.ts." },
     { re: /\baxios\b/, message: "uses axios; reach HighLevel only through src/lib/highlevel.ts." },
     { re: /\bWebSocket\b/, message: "uses WebSocket; the app may not open network connections." },
