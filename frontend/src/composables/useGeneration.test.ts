@@ -277,13 +277,15 @@ describe('useGeneration: live stream', () => {
       problem: { status: 429, detail: 'Slow down.' },
       retryAfterSeconds: 30,
     })
-    expect(gen.canRetry.value).toBe(false)
+    // The button is offered at once, but the countdown blocks it.
+    expect(gen.canRetry.value).toBe(true)
     expect(gen.retryInSeconds.value).toBe(30)
     await gen.retry()
     expect(streams).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(29_000)
     expect(gen.retryInSeconds.value).toBe(1)
-    expect(gen.canRetry.value).toBe(false)
+    await gen.retry()
+    expect(streams).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1000)
     expect(gen.retryInSeconds.value).toBe(0)
     expect(gen.canRetry.value).toBe(true)

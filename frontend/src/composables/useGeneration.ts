@@ -160,12 +160,9 @@ export function useGeneration(projectId: string, latestRecord: Ref<GenerationRec
       ? 0
       : Math.max(0, Math.ceil((retryAvailableAt.value - now.value) / 1000)),
   )
+  /** The error card offers Retry; while `retryInSeconds` counts down, it shows but is blocked. */
   const canRetry = computed(
-    () =>
-      !isRunning.value &&
-      lastPrompt.value !== null &&
-      outcome.value?.kind === 'error' &&
-      retryInSeconds.value === 0,
+    () => !isRunning.value && lastPrompt.value !== null && outcome.value?.kind === 'error',
   )
 
   // ----- ticking clock (elapsed time, Retry-After countdown) -----
@@ -339,7 +336,7 @@ export function useGeneration(projectId: string, latestRecord: Ref<GenerationRec
 
   /** Sends the last prompt again, once the error card allows it (not running, Retry-After over). */
   async function retry(): Promise<void> {
-    if (!canRetry.value || lastPrompt.value === null) return
+    if (!canRetry.value || retryInSeconds.value > 0 || lastPrompt.value === null) return
     await send(lastPrompt.value)
   }
 
