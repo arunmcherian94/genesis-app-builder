@@ -8,7 +8,7 @@ import ChatPanel from '@/components/workspace/ChatPanel.vue'
 import CodePanel from '@/components/workspace/CodePanel.vue'
 import PreviewPlaceholder from '@/components/workspace/PreviewPlaceholder.vue'
 import WorkspaceTopBar from '@/components/workspace/WorkspaceTopBar.vue'
-import { tabsToKeepAfterRun } from '@/components/workspace/chatRun'
+import { editorNotice, tabsToKeepAfterRun } from '@/components/workspace/chatRun'
 import { useGeneration } from '@/composables/useGeneration'
 import { useLocations } from '@/composables/useLocations'
 import { useMessages } from '@/composables/useMessages'
@@ -127,6 +127,7 @@ function onDiscard() {
             :read-only="readOnlySet"
             :saving="saving"
             :save-error="saveError"
+            :notice="editorNotice(gen.mode.value)"
             @open="files.openTab"
             @close="files.closeTab"
             @change="onChange"

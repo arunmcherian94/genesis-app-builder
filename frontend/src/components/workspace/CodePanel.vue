@@ -15,6 +15,8 @@ const props = defineProps<{
   readOnly: ReadonlySet<string>
   saving: boolean
   saveError: string | null
+  /** Shown in the toolbar while a run is going (what the editor shows and why it's locked). */
+  notice: string | null
 }>()
 const emit = defineEmits<{
   open: [path: string]
@@ -91,7 +93,8 @@ const canSave = computed(() => activeDirty.value && !activeReadOnly.value && !pr
         <Button v-if="activeDirty" size="xs" variant="ghost" @click="emit('discard')">
           Discard
         </Button>
-        <span v-if="activeReadOnly" class="text-muted-foreground">Read-only</span>
+        <span v-if="notice" class="text-muted-foreground" role="status">{{ notice }}</span>
+        <span v-else-if="activeReadOnly" class="text-muted-foreground">Read-only</span>
         <span v-if="saveError" class="text-destructive" role="alert">{{ saveError }}</span>
       </div>
       <div class="min-h-0 flex-1">

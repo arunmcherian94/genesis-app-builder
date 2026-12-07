@@ -104,3 +104,14 @@ export function duplicateOutcomeMessageId(
   )
   return match?.id ?? null
 }
+
+/**
+ * The line in the editor toolbar while a run is going (spec S7 AC9). Following the run record
+ * (after a refresh, or a dropped stream) the editor shows the files as saved before the run,
+ * because the record holds no streamed text; a live run streams the code into the tabs.
+ */
+export function editorNotice(mode: 'idle' | 'live' | 'record'): string | null {
+  if (mode === 'record') return 'New code appears when the run finishes'
+  if (mode === 'live') return 'Read-only while the run writes the code'
+  return null
+}

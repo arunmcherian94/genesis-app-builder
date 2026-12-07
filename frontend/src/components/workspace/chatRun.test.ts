@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { GenerationRecord, RunOutcome } from '@/composables/useGeneration'
 import {
   duplicateOutcomeMessageId,
+  editorNotice,
   retryButtonState,
   runAnchorIndex,
   showLiveSummary,
@@ -168,5 +169,16 @@ describe('duplicateOutcomeMessageId', () => {
     expect(duplicateOutcomeMessageId(msgs, refused, 'g2')).toBeNull()
     expect(duplicateOutcomeMessageId(msgs, null, 'g1')).toBeNull()
     expect(duplicateOutcomeMessageId(msgs, failed, null)).toBeNull()
+  })
+})
+
+describe('editorNotice', () => {
+  it('says new code comes at the end when following the run record (refresh mid-run)', () => {
+    expect(editorNotice('record')).toBe('New code appears when the run finishes')
+  })
+
+  it('says read-only during a live run, and nothing when idle', () => {
+    expect(editorNotice('live')).toBe('Read-only while the run writes the code')
+    expect(editorNotice('idle')).toBeNull()
   })
 })
