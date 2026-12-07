@@ -351,13 +351,16 @@ export const RULES: readonly Rule[] = [
     },
   },
   patternRule("network-access", (path) => !path.endsWith(".md"), [
-    { re: /\bfetch\s*\(/, message: "calls fetch; reach HighLevel only through the functions in src/lib/highlevel.ts." },
+    // Any bare `fetch` (a call, `window.fetch`, `const f = fetch`), not only a direct call.
+    { re: /\bfetch\b/, message: "uses fetch; reach HighLevel only through the functions in src/lib/highlevel.ts." },
     { re: /\bXMLHttpRequest\b/, message: "uses XMLHttpRequest; reach HighLevel only through src/lib/highlevel.ts." },
     { re: /\baxios\b/, message: "uses axios; reach HighLevel only through src/lib/highlevel.ts." },
     { re: /\bWebSocket\b/, message: "uses WebSocket; the app may not open network connections." },
     { re: /\bEventSource\b/, message: "uses EventSource; the app may not open network connections." },
     { re: /\bsendBeacon\b/, message: "uses navigator.sendBeacon; the app may not send data anywhere." },
     { re: /\b(?:https?|wss?):\/\//i, message: "contains a URL; the app may not load or link anything outside the project." },
+    // Protocol-relative URL literal, e.g. "//cdn.example.com/x.js".
+    { re: /(['"`])\/\/[a-z0-9-]+\./i, message: "contains a URL; the app may not load or link anything outside the project." },
   ]),
   patternRule("unsafe-code", isCode, [
     { re: /\beval\s*\(/, message: "uses eval; remove it." },

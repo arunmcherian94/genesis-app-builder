@@ -117,7 +117,7 @@ describe("validateFiles", () => {
   });
 
   it("server-owned-path: deleting a server-owned file is refused too", () => {
-    expect(rules(run({ "src/lib/highlevel.ts": null }))).toEqual(["server-owned-path"]);
+    expect(rules(run({ "src/lib/highlevel.ts": highlevelModuleSource({ requestTimeoutMs: 15_000 }) }))).toEqual(["server-owned-path"]);
   });
 
   it("case-duplicate: paths differing only in case", () => {
@@ -233,8 +233,26 @@ describe("validateFiles", () => {
     expect(result.failures.find((f) => f.path === "src/n4.ts")?.message).toMatch(/^Line 2: contains a URL/);
   });
 
-  it('network-access: "fetch" as a word in text is fine', () => {
-    expect(run({ "src/App.vue": APP.replace("Something went wrong.", "Failed to fetch contacts.") }).ok).toBe(true);
+  it("network-access: a bare fetch reference and protocol-relative URLs", () => {
+    const result = run({
+      "src/f1.ts": "export const f = fetch;",
+      "src/f2.ts": "export const g = window.fetch.bind(window);",
+      "src/u1.ts": 'export const u = "//cdn.example.com/x.js";',
+      "src/u2.ts": "export const v = `//api.test/x`;",
+    });
+    expect(result.failures.filter((f) => f.rule === "network-access").map((f) => f.path)).toEqual([
+      "src/f1.ts",
+      "src/f2.ts",
+      "src/u1.ts",
+      "src/u2.ts",
+    ]);
+  });
+
+  it("network-access: fetch in notes (.md) is fine, and the server-owned module may use it", () => {
+    const result = run({ "NOTES.md": "Remember to fetch contacts. See //not-a-url" });
+    expect(result.failures.filter((f) => f.rule === "network-access")).toEqual([]);
+    expect(highlevelModuleSource({ requestTimeoutMs: 15_000 })).toMatch(/\bfetch\b/);
+    expect(run({ "src/lib/highlevel.ts": highlevelModuleSource({ requestTimeoutMs: 15_000 }) }).failures.filter((f) => f.rule === "network-access")).toEqual([]);
   });
 
   it("unsafe-code: eval, new Function and v-html", () => {
