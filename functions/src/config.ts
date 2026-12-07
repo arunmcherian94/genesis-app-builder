@@ -22,6 +22,31 @@ export interface Config {
   appBaseUrl: string;
   /** Most projects GET /v1/projects returns (newest first, no cursor; S4 note c). */
   projectsListLimit: number;
+  /** Lifetime of a preview pass, in seconds (D25: one hour, no renewal). */
+  previewPassTtlSeconds: number;
+  /** HighLevel gateway: rate limit, retries, deadline, breaker (S5). */
+  gateway: GatewayConfig;
+  /** Rate limit of POST /v1/oauth/start, per user. */
+  oauthStartRateLimit: RateLimitConfig;
+}
+
+/** Token bucket settings: sustained rate and burst size. */
+export interface RateLimitConfig {
+  perMinute: number;
+  burst: number;
+}
+
+export interface GatewayConfig {
+  /** Per project. */
+  rateLimit: RateLimitConfig;
+  /** Overall time budget of one gateway call, retries included, in milliseconds. */
+  deadlineMs: number;
+  /** Most attempts of a read (the first try included). */
+  readRetryMaxAttempts: number;
+  /** Consecutive 5xx or timeouts that open a sub-account's breaker. */
+  breakerFailureThreshold: number;
+  /** How long an open breaker fails fast before one trial call, in seconds. */
+  breakerCooldownSeconds: number;
 }
 
 export interface HighLevelConfig {
@@ -88,6 +113,15 @@ export const MAX_HL_REQUEST_TIMEOUT_MS = 60_000;
  */
 export const MAX_PROJECTS_LIST_LIMIT = 500;
 
+/** Upper bound for PREVIEW_PASS_TTL_SECONDS: the pass is not renewed, so one hour at most. */
+export const MAX_PREVIEW_PASS_TTL_SECONDS = 3600;
+
+/** Upper bound for GATEWAY_DEADLINE_MS (30 s), well inside the function timeout. */
+export const MAX_GATEWAY_DEADLINE_MS = 30_000;
+
+/** Upper bound for HL_READ_RETRY_MAX_ATTEMPTS: more would blow the deadline on backoff alone. */
+export const MAX_READ_RETRY_ATTEMPTS = 5;
+
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
@@ -98,6 +132,15 @@ export const DEFAULTS = {
   jsonBodyLimitBytes: 100 * 1024,
   appBaseUrl: "https://genesis-app-builder-989e5.web.app",
   projectsListLimit: 100,
+  previewPassTtlSeconds: 3600,
+  gateway: {
+    rateLimit: { perMinute: 60, burst: 20 },
+    deadlineMs: 10_000,
+    readRetryMaxAttempts: 3,
+    breakerFailureThreshold: 5,
+    breakerCooldownSeconds: 30,
+  },
+  oauthStartRateLimit: { perMinute: 10, burst: 5 },
   highLevel: {
     // HighLevel's docs say to copy the app's "Installation URL"; this base plus
     // our own parameters is to be verified on the first live connect (S3 P3).
@@ -176,7 +219,57 @@ export function loadConfig(env: Env = process.env): Config {
       DEFAULTS.projectsListLimit,
       MAX_PROJECTS_LIST_LIMIT,
     ),
+    previewPassTtlSeconds: positiveInt(
+      "PREVIEW_PASS_TTL_SECONDS",
+      env.PREVIEW_PASS_TTL_SECONDS,
+      DEFAULTS.previewPassTtlSeconds,
+      MAX_PREVIEW_PASS_TTL_SECONDS,
+    ),
+    gateway: loadGateway(env),
+    oauthStartRateLimit: {
+      perMinute: positiveInt(
+        "OAUTH_START_RATE_LIMIT_PER_MINUTE",
+        env.OAUTH_START_RATE_LIMIT_PER_MINUTE,
+        DEFAULTS.oauthStartRateLimit.perMinute,
+      ),
+      burst: positiveInt(
+        "OAUTH_START_RATE_LIMIT_BURST",
+        env.OAUTH_START_RATE_LIMIT_BURST,
+        DEFAULTS.oauthStartRateLimit.burst,
+      ),
+    },
     highLevel: loadHighLevel(env),
+  };
+}
+
+function loadGateway(env: Env): GatewayConfig {
+  const d = DEFAULTS.gateway;
+  return {
+    rateLimit: {
+      perMinute: positiveInt(
+        "GATEWAY_RATE_LIMIT_PER_MINUTE",
+        env.GATEWAY_RATE_LIMIT_PER_MINUTE,
+        d.rateLimit.perMinute,
+      ),
+      burst: positiveInt("GATEWAY_RATE_LIMIT_BURST", env.GATEWAY_RATE_LIMIT_BURST, d.rateLimit.burst),
+    },
+    deadlineMs: positiveInt("GATEWAY_DEADLINE_MS", env.GATEWAY_DEADLINE_MS, d.deadlineMs, MAX_GATEWAY_DEADLINE_MS),
+    readRetryMaxAttempts: positiveInt(
+      "HL_READ_RETRY_MAX_ATTEMPTS",
+      env.HL_READ_RETRY_MAX_ATTEMPTS,
+      d.readRetryMaxAttempts,
+      MAX_READ_RETRY_ATTEMPTS,
+    ),
+    breakerFailureThreshold: positiveInt(
+      "BREAKER_FAILURE_THRESHOLD",
+      env.BREAKER_FAILURE_THRESHOLD,
+      d.breakerFailureThreshold,
+    ),
+    breakerCooldownSeconds: positiveInt(
+      "BREAKER_COOLDOWN_SECONDS",
+      env.BREAKER_COOLDOWN_SECONDS,
+      d.breakerCooldownSeconds,
+    ),
   };
 }
 
