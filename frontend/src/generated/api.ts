@@ -151,10 +151,88 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
+    "/v1/projects/{projectId}/preview-pass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a preview pass for a project
+         * @description Issues a short-lived pass the project's generated app sends to the gateway
+         *     (`POST /v1/gateway/{resource}/{operation}`). It is bound to this project, its
+         *     sub-account and a list of allowed functions. A project that is missing, deleted or
+         *     not the caller's is 404; a project whose sub-account is not connected is 409
+         *     (`hl-not-connected`).
+         */
+        post: operations["createPreviewPass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/{resource}/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource: string;
+                operation: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Call a HighLevel read operation with a preview pass
+         * @description The only way a generated app reaches HighLevel. Authenticated by a preview pass, not
+         *     a Firebase ID token. The checks run in order: pass valid (401), function in the pass
+         *     (403), known operation and params valid (404 or 422), the connection holds the
+         *     operation's scope (409 `hl-reconnect-required`), rate limit (429), then HighLevel.
+         *     The body is a generic JSON object; the per-operation params schema comes from the
+         *     HighLevel spec files in code. The sub-account always comes from the pass.
+         */
+        post: operations["callGateway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PreviewPass: {
+            /** @description The signed pass, sent as `Authorization: Bearer <pass>` to the gateway. */
+            pass: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description The HighLevel sub-account the pass is bound to. */
+            locationId: string;
+            /** @description Allowed gateway functions, as `resource.operation` (for example `contacts.search`). */
+            functions: string[];
+        };
+        /**
+         * @description A list operation returns `items` and `nextCursor` (null on the last page); a get
+         *     operation returns `item`. Records are HighLevel's own fields.
+         */
+        GatewayResult: {
+            items: {
+                [key: string]: unknown;
+            }[];
+            nextCursor: string | null;
+        } | {
+            item: {
+                [key: string]: unknown;
+            };
+        };
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -278,6 +356,61 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description The pass is valid but does not allow this function. */
+        Forbidden: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description A state the user can fix: `hl-not-connected` or `hl-reconnect-required` (sub-account or missing scope). */
+        Conflict: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Over the rate limit. Retry after `Retry-After` seconds. */
+        RateLimited: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                "Retry-After": components["headers"]["RetryAfter"];
+                "RateLimit-Limit": components["headers"]["RateLimitLimit"];
+                "RateLimit-Remaining": components["headers"]["RateLimitRemaining"];
+                "RateLimit-Reset": components["headers"]["RateLimitReset"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description HighLevel failed or returned an unexpected error (`hl-upstream-error`). */
+        BadGateway: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description HighLevel unreachable or the circuit breaker is open (`hl-upstream-error`); `Retry-After` says when to retry. */
+        ServiceUnavailable: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Unexpected server error. The detail is generic; nothing internal is leaked. */
         Internal: {
             headers: {
@@ -294,6 +427,14 @@ export interface components {
     };
     requestBodies: never;
     headers: {
+        /** @description Seconds to wait before retrying. */
+        RetryAfter: number;
+        /** @description Size of the caller's token bucket (its burst). */
+        RateLimitLimit: number;
+        /** @description Whole tokens left in the bucket. */
+        RateLimitRemaining: number;
+        /** @description Seconds until the bucket is full again. */
+        RateLimitReset: number;
         /** @description Server-generated request ID (UUID). Also in the `requestId` of any problem body. */
         XRequestId: string;
     };
@@ -550,6 +691,77 @@ export interface operations {
             405: components["responses"]["MethodNotAllowed"];
             422: components["responses"]["ValidationFailed"];
             500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
+        };
+    };
+    createPreviewPass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pass. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewPass"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
+        };
+    };
+    callGateway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource: string;
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description A list (`items`, `nextCursor`) or a single record (`item`). */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
             "4XX": components["responses"]["ClientError"];
         };
     };
