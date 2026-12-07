@@ -278,7 +278,9 @@ describe("POST /v1/gateway/{resource}/{operation}: the pass", () => {
 
   it("Firebase ID token instead of a pass is 401", async () => {
     const s = setup();
-    expectProblem(await s.call("contacts.search", "id-token-1", {}), 401, "unauthenticated");
+    const withIdToken = await s.call("contacts.search", "id-token-1", {});
+    expectProblem(withIdToken, 401, "unauthenticated");
+    expect(withIdToken.body.detail).toBe("A valid preview pass is required in the Authorization header.");
     expectProblem(await request(s.app).post("/v1/gateway/contacts/search").send({}), 401, "unauthenticated");
     expect(s.fetch).not.toHaveBeenCalled();
   });

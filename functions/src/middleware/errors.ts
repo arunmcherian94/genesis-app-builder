@@ -11,6 +11,7 @@ const { BadRequest, Unauthorized, NotFound, MethodNotAllowed } = OpenApiValidato
 const DETAIL = {
   malformedJson: "The request body is not valid JSON.",
   unauthenticated: "A valid Firebase ID token is required in the Authorization header.",
+  unauthenticatedGateway: "A valid preview pass is required in the Authorization header.",
   notFound: "No route matches this path.",
   methodNotAllowed: "This path does not support this method.",
   validationFailed: "The request does not match the API contract; see errors.",
@@ -72,7 +73,9 @@ export function errorMapper(logger: Logger = log): ErrorRequestHandler {
     }
 
     if (err instanceof Unauthorized) {
-      sendProblem(res, problem(req, res, "unauthenticated", { detail: DETAIL.unauthenticated }));
+      // The gateway takes a preview pass, not an ID token.
+      const detail = req.path.startsWith("/v1/gateway/") ? DETAIL.unauthenticatedGateway : DETAIL.unauthenticated;
+      sendProblem(res, problem(req, res, "unauthenticated", { detail }));
       return;
     }
     if (err instanceof BadRequest) {

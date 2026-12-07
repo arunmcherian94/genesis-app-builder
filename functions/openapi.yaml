@@ -642,7 +642,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     Unauthenticated:
-      description: Missing, invalid or expired ID token.
+      description: Missing, invalid or expired credential (Firebase ID token, or a preview pass on the gateway).
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
