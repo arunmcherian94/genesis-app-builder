@@ -26,12 +26,12 @@ Tests stay lean: unit and API chain tests mock Firestore and HighLevel (recorded
    - Reads are retried on 429 and 5xx, up to `HL_READ_RETRY_MAX_ATTEMPTS` (default 3), with exponential backoff and full jitter. `Retry-After` is honoured, within an overall deadline (`GATEWAY_DEADLINE_MS`, default 10000). 4xx responses are never retried.
    - A circuit breaker per sub-account opens after `BREAKER_FAILURE_THRESHOLD` (default 5) consecutive 5xx or timeouts, fails fast with `503 hl-upstream-error` and `Retry-After` for `BREAKER_COOLDOWN_SECONDS` (default 30), then lets one trial call through.
    - Token errors map as: `not_connected` → `409 hl-not-connected`; `reconnect_required` → `409 hl-reconnect-required`; `busy` / `upstream` → `503`.
-   - HighLevel's 401/403 → `409 hl-reconnect-required`, its 404 → `404`, its 400/422 → `422`, other errors → `502`.
+   - HighLevel's 401 → `409 hl-reconnect-required`; its 403 and 404 → `404` (a 403 means the record belongs to another sub-account, note f); its 400/422 → `422`; its 429 after retries → `503` with `Retry-After` (note g); timeouts, network errors and other statuses → `502`.
 
    — test: `functions/src/highlevel/retry.test.ts` (attempts, jitter bounds, Retry-After, deadline, no retry on 4xx) · `functions/src/highlevel/breaker.test.ts` (open, fail fast, half-open trial, other sub-accounts unaffected)
 7. **Responses + audit:**
    - List operations return `{items, nextCursor}` (`nextCursor` is `null` when there is no next page); `get` operations return `{item}`.
-   - Each call writes one `gateway` log line: requestId, passId, uid, projectId, locationId, function, HighLevel status, attempts, duration, outcome. Params go in redacted, and there is never a token or a response body.
+   - Each call with a verified pass writes one `gateway` log line (a call with a bad pass is rejected before any claims exist; the request log records its `401`): requestId, passId, uid, projectId, locationId, function, HighLevel status, attempts, duration, outcome. Params go in redacted (free-text search is logged as its length only), and there is never a token, the pass or a response body.
 
    — test: `gateway.test.ts` › "list is normalised with nextCursor" / "audit line has no personal data or token"
 8. **Live:** deployed, with the real sandbox sub-account. `contacts.search` through the gateway returns the sandbox contacts, and `calendars.getEvents` returns events. — check: hand steps 3–4
@@ -39,12 +39,12 @@ Tests stay lean: unit and API chain tests mock Firestore and HighLevel (recorded
 ## How to verify by hand
 1. `npm --prefix functions test` and `npm --prefix functions run test:rules` → all pass.
 2. Set `PASS_SIGNING_SECRET` in Secret Manager, then deploy functions (and rules, if they change).
-3. With your ID token, call `curl -X POST …/v1/projects/<id>/preview-pass` → expect `200` with a pass and the six function names. Then call `curl -X POST …/v1/gateway/contacts/search -H "Authorization: Bearer <pass>" -d '{"query":""}'` → expect `200 {items:[…], nextCursor}` with the sandbox contacts.
-4. `calendars/list`, then `calendars/getEvents` with a calendar ID and a start/end range → expect `200` with the sandbox appointments (or `items: []`).
-5. Call `contacts/search` with your Firebase ID token instead of the pass → expect `401`. Change one character of the pass → expect `401`.
+3. With your ID token, call `curl -X POST …/v1/projects/<id>/preview-pass` → expect `200` with a pass and the six function names. Then call `curl -X POST …/v1/gateway/contacts/search -H "Authorization: Bearer <pass>" -H "Content-Type: application/json" -d '{"query":""}'` → expect `200 {items:[…], nextCursor}` with the sandbox contacts.
+4. `calendars/list` (same headers, `-d '{}'`), then `calendars/getEvents` with a calendar ID and a start/end range → expect `200` with the sandbox appointments (or `items: []`).
+5. Call `contacts/search` with your Firebase ID token instead of the pass → expect `401` with the detail "A valid preview pass is required…". Change one character of the pass → expect `401`.
 6. Send `{"locationId":"x"}` to `contacts/search` → expect `422` naming `locationId`.
-7. With `GATEWAY_RATE_LIMIT_PER_MINUTE=3` in the emulator, call the gateway 5 times quickly → expect `429` with `Retry-After`.
-8. In Cloud Logging, filter `gateway` → one line per call with passId and function, and no token, email or phone in clear.
+7. With `GATEWAY_RATE_LIMIT_PER_MINUTE=3` and `GATEWAY_RATE_LIMIT_BURST=3` in the emulator, call the gateway 5 times quickly → expect `429` with `Retry-After`.
+8. In Cloud Logging, filter `jsonPayload.message="gateway"` → one line per call with passId and function, and no token, email, phone or search text in clear.
 
 ## Out of scope
 - Write operations and their safeguards (D4, Tuesday).
@@ -61,3 +61,7 @@ Tests stay lean: unit and API chain tests mock Firestore and HighLevel (recorded
   - (c) **Status codes:** sub-account not connected / needs reconnect → `409` (a state the user can fix by reconnecting), not `403`. Function not in the pass → `403`. A bad or expired pass → `401`.
   - (d) **HighLevel's 401 on a call** (token revoked inside HighLevel) maps to `409 hl-reconnect-required` without changing the connection's status. Only a failed refresh marks the connection `needs_reconnect` (as built in S3).
   - (e) **The breaker counts only 5xx and timeouts**, not 429. A 429 means HighLevel's rate limit, and is handled by the retry policy's `Retry-After`.
+- **Decided after the review (by the user, 7 Dec):**
+  - (f) **HighLevel's 403 → `404`**, not "reconnect". The gateway checks the connection's scopes before calling, so a 403 from HighLevel means the record isn't in this sub-account (e.g. a contact ID from another location). Showing "reconnect" would send the user to reconnect a healthy connection.
+  - (g) **HighLevel's 429, still failing after retries → `503 hl-upstream-error` with `Retry-After`** (HighLevel's value, else the retry policy's max delay). A `502` would drop the wait; a `429` would look like our own per-project limit.
+  - Responses expose `Retry-After` and the `RateLimit-*` headers to the browser (CORS), so the generated app in the preview can back off.
