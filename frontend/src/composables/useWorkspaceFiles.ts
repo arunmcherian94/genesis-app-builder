@@ -50,6 +50,16 @@ export function useWorkspaceFiles(projectId: string, opts: WorkspaceFilesOptions
     }
   }
 
+  /**
+   * Closes tabs whose file no longer exists: not saved, not being streamed and without a draft.
+   * A streamed new file that was never saved, or a file a generation deleted, goes away.
+   */
+  function reconcileTabs() {
+    for (const p of openTabs.value) {
+      if (!(p in saved.value) && !opts.streamBuffers.has(p) && !(p in drafts.value)) closeTab(p)
+    }
+  }
+
   function subscribe(uid: string | null) {
     stop()
     saved.value = {}
@@ -76,6 +86,7 @@ export function useWorkspaceFiles(projectId: string, opts: WorkspaceFilesOptions
           if (next[p] === text) delete kept[p]
         }
         drafts.value = kept
+        reconcileTabs()
         if (openTabs.value.length === 0) {
           const first = DEFAULT_FILE in next ? DEFAULT_FILE : Object.keys(next).sort()[0]
           if (first !== undefined) openTab(first)
@@ -92,6 +103,16 @@ export function useWorkspaceFiles(projectId: string, opts: WorkspaceFilesOptions
   }
 
   watch(() => user.value?.uid ?? null, subscribe, { immediate: true })
+
+  // A run ended (its stream buffers were cleared): drop the tabs of files it streamed but never
+  // saved. The server writes the files it keeps before it sends `done`, so their snapshot has
+  // usually arrived by now; if it lands later, the file shows in the tree again.
+  watch(
+    () => opts.streamBuffers.size === 0,
+    (empty) => {
+      if (empty) reconcileTabs()
+    },
+  )
 
   function retry() {
     subscribe(user.value?.uid ?? null)

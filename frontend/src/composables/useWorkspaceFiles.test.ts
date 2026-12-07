@@ -155,4 +155,41 @@ describe('useWorkspaceFiles', () => {
     buffers.delete('src/App.vue')
     expect(api.displayed('src/App.vue')).toBe('old')
   })
+
+  it('a streamed new file that is never saved leaves the tabs when the run ends', async () => {
+    const { api, buffers } = mount()
+    send([['src/App.vue', 'a']])
+    buffers.set('src/New.vue', 'n')
+    api.openTab('src/New.vue')
+    await nextTick()
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/New.vue'])
+    // A snapshot during the run keeps the tab: the file is still being streamed.
+    send([['src/App.vue', 'a']])
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/New.vue'])
+    buffers.clear() // the run ended without saving it
+    await nextTick()
+    expect(api.openTabs.value).toEqual(['src/App.vue'])
+    expect(api.activeTab.value).toBe('src/App.vue')
+  })
+
+  it('a file deleted by a generation closes its tab; a drafted one stays', () => {
+    const { api } = mount()
+    send([
+      ['src/A.vue', 'a'],
+      ['src/App.vue', 'x'],
+      ['src/B.vue', 'b'],
+      ['src/C.vue', 'c'],
+    ])
+    api.openTab('src/A.vue')
+    api.openTab('src/B.vue')
+    api.openTab('src/C.vue')
+    api.openTab('src/B.vue')
+    api.setDraft('src/C.vue', 'mine')
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/A.vue', 'src/B.vue', 'src/C.vue'])
+    send([['src/App.vue', 'x']])
+    // B (active) and A are gone; C keeps its draft. The active tab moves to the neighbour.
+    expect(api.openTabs.value).toEqual(['src/App.vue', 'src/C.vue'])
+    expect(api.activeTab.value).toBe('src/C.vue')
+    expect(api.displayed('src/C.vue')).toBe('mine')
+  })
 })
