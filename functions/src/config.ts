@@ -43,6 +43,10 @@ export interface GatewayConfig {
   deadlineMs: number;
   /** Most attempts of a read (the first try included). */
   readRetryMaxAttempts: number;
+  /** Backoff base: the cap of the first retry's random wait, doubled per retry, in milliseconds. */
+  readRetryBaseDelayMs: number;
+  /** Largest backoff cap of any retry, in milliseconds (a `Retry-After` from HighLevel overrides it). */
+  readRetryMaxDelayMs: number;
   /** Consecutive 5xx or timeouts that open a sub-account's breaker. */
   breakerFailureThreshold: number;
   /** How long an open breaker fails fast before one trial call, in seconds. */
@@ -137,6 +141,8 @@ export const DEFAULTS = {
     rateLimit: { perMinute: 60, burst: 20 },
     deadlineMs: 10_000,
     readRetryMaxAttempts: 3,
+    readRetryBaseDelayMs: 250,
+    readRetryMaxDelayMs: 2000,
     breakerFailureThreshold: 5,
     breakerCooldownSeconds: 30,
   },
@@ -259,6 +265,18 @@ function loadGateway(env: Env): GatewayConfig {
       env.HL_READ_RETRY_MAX_ATTEMPTS,
       d.readRetryMaxAttempts,
       MAX_READ_RETRY_ATTEMPTS,
+    ),
+    readRetryBaseDelayMs: positiveInt(
+      "HL_READ_RETRY_BASE_DELAY_MS",
+      env.HL_READ_RETRY_BASE_DELAY_MS,
+      d.readRetryBaseDelayMs,
+      MAX_GATEWAY_DEADLINE_MS,
+    ),
+    readRetryMaxDelayMs: positiveInt(
+      "HL_READ_RETRY_MAX_DELAY_MS",
+      env.HL_READ_RETRY_MAX_DELAY_MS,
+      d.readRetryMaxDelayMs,
+      MAX_GATEWAY_DEADLINE_MS,
     ),
     breakerFailureThreshold: positiveInt(
       "BREAKER_FAILURE_THRESHOLD",

@@ -172,6 +172,8 @@ describe("loadConfig", () => {
       GATEWAY_RATE_LIMIT_BURST: "2",
       GATEWAY_DEADLINE_MS: "5000",
       HL_READ_RETRY_MAX_ATTEMPTS: "2",
+      HL_READ_RETRY_BASE_DELAY_MS: "100",
+      HL_READ_RETRY_MAX_DELAY_MS: "800",
       BREAKER_FAILURE_THRESHOLD: "4",
       BREAKER_COOLDOWN_SECONDS: "10",
       OAUTH_START_RATE_LIMIT_PER_MINUTE: "6",
@@ -181,6 +183,8 @@ describe("loadConfig", () => {
       rateLimit: { perMinute: 3, burst: 2 },
       deadlineMs: 5000,
       readRetryMaxAttempts: 2,
+      readRetryBaseDelayMs: 100,
+      readRetryMaxDelayMs: 800,
       breakerFailureThreshold: 4,
       breakerCooldownSeconds: 10,
     });
@@ -188,5 +192,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ GATEWAY_DEADLINE_MS: "30001" })).toThrow(/at most 30000/);
     expect(() => loadConfig({ HL_READ_RETRY_MAX_ATTEMPTS: "6" })).toThrow(/at most 5/);
     expect(() => loadConfig({ GATEWAY_RATE_LIMIT_BURST: "0" })).toThrow(/positive integer/);
+    expect(() => loadConfig({ HL_READ_RETRY_MAX_DELAY_MS: "30001" })).toThrow(/at most 30000/);
   });
 });
