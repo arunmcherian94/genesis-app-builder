@@ -108,6 +108,12 @@ describe("firestoreFilesRepo.saveFile", () => {
     expect((await projectRef().get()).get("hasUnsnapshottedEdits")).toBe(false);
   });
 
+  it("a deleted project writes nothing", async () => {
+    await projectRef().update({ deletedAt: Timestamp.fromMillis(NOW) });
+    expect(await save("src/App.vue", "x")).toEqual({ ok: false, kind: "project-not-found" });
+    expect((await fileRef("src/App.vue").get()).get("content")).toBe("<template>old</template>");
+  });
+
   it("a lock for this project blocks; another project's or an expired one does not", async () => {
     await putLock(projectId, NOW + 60_000);
     expect(await save("src/App.vue", "x")).toEqual({ ok: false, kind: "generation-in-progress" });
