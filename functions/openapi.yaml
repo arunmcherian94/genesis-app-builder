@@ -79,6 +79,7 @@ paths:
       description: |
         Returns HighLevel's authorize URL with a random, single-use `state` for the caller.
         The browser then navigates to it; HighLevel redirects back to `/v1/oauth/callback`.
+        Rate-limited per user (a token bucket); over the limit is `429` with `Retry-After`.
       responses:
         "200":
           description: The URL to send the browser to.
@@ -95,6 +96,8 @@ paths:
           $ref: "#/components/responses/MethodNotAllowed"
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "4XX":
           $ref: "#/components/responses/ClientError"
         "500":
