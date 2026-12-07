@@ -50,9 +50,10 @@ Tests stay lean. Frontend tests are Vitest unit tests on the composables, with F
    - On `done`, streamed text is dropped, and every tab shows the saved files from Firestore. A file that failed validation goes back to its saved version.
    - `completed` and `partial` show the summary card: the summary text, the changed files (path and change), the status and any failures (path and message), and the scopes.
    - `refused` shows the refusal reason and a "Use this prompt" button that fills the box with the example prompt.
-   - An `error` event or an interrupted stream shows an error card with Retry, which sends the same prompt again. On `429`, Retry stays disabled until `Retry-After` has passed.
+   - An `error` event shows an error card with Retry, which sends the same prompt again. On `429`, Retry stays disabled until `Retry-After` has passed.
+   - An interrupted stream (the run goes on on the server) switches to following the run record, as after a refresh (AC9). The error card with Retry appears only if the record ends `failed`, or there is no record.
 
-   — test: `useGeneration.test.ts` › "done drops streamed text" / "partial lists failures" / "refused offers the example prompt" / "error event → retry sends the same prompt" / "429 disables retry until Retry-After"
+   — test: `useGeneration.test.ts` › "done drops streamed text" / "partial lists failures" / "refused offers the example prompt" / "error event → retry sends the same prompt" / "429 disables retry until Retry-After" / "interrupted → follows the record; record failed → retry"
 9. **Refresh mid-run:** on load, if the newest generation record is still running (`generating`, `validating`, `repairing`, `saving`), the workspace shows its stage, plan and files done from the record. The editor shows the saved files (the version before this run), read-only, with "New code appears when the run finishes". When the record ends, the files listener brings in the new code. — test: `useGeneration.test.ts` › "running record on load → progress from the record, read-only" / "record ends → back to idle"
 10. **Editor and save:**
     - The file tree and tabs show each file's `path` field, never its document ID.
