@@ -448,7 +448,7 @@ export interface operations {
             /** @description The new project. */
             201: {
                 headers: {
-                    /** @description Path of the new project, `/v1/projects/{projectId}`. */
+                    /** @description URI of the new project, relative to the request URL: `projects/{projectId}`, which resolves to `<server>/v1/projects/{projectId}`. */
                     Location?: string;
                     "X-Request-Id": components["headers"]["XRequestId"];
                     [name: string]: unknown;
