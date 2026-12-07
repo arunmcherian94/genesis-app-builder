@@ -31,11 +31,11 @@ Tests stay lean: the unit and API chain tests mock Firestore. The emulator is us
 
 ## How to verify by hand
 1. `npm --prefix functions test` and `npm --prefix functions run test:rules` → all pass. `npm --prefix frontend test` → all pass.
-2. Deploy rules + indexes + functions + hosting → sign in on `https://genesis-app-builder-989e5.web.app` with a connected sub-account → expect: a "Projects" card with an empty state and a **New project** button.
+2. Deploy rules + indexes + functions + hosting (done 7 Dec) → sign in on `https://genesis-app-builder-989e5.web.app` with a connected sub-account → expect: a "Projects" card with an empty state and a **New project** button.
 3. **New project** → the dropdown lists only connected sub-accounts and has nothing selected; Create is disabled until a name and a sub-account are chosen → create "Contact dashboard" → expect: it appears in the list within a second or two, with the sub-account badge and no page reload.
-4. Open the same dashboard in a second tab, then rename the project in the first → expect: the second tab updates live.
+4. Open the same dashboard in a second tab, then rename the project in the first (row menu → Rename → Save) → expect: the second tab updates live, and the first tab still responds to clicks after the dialog closes.
 5. Run `curl -X PATCH …/v1/projects/<id>` with `{"locationId":"x"}` and your ID token → expect: `422` problem+json with a field error for `locationId`.
-6. Delete the project and confirm → expect: it disappears from both tabs. In the Firestore console, the document still exists with `deletedAt` set.
+6. Open Delete from the row menu and press Cancel, then click elsewhere → expect: the page still responds. Delete again and confirm → expect: it disappears from both tabs. In the Firestore console, the document still exists with `deletedAt` set.
 7. Sign in as a second user → expect: an empty project list. `GET /v1/projects/<first user's id>` with the second user's token → `404`.
 
 ## Out of scope
