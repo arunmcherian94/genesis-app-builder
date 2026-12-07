@@ -211,6 +211,7 @@ describe("loadConfig generation group", () => {
       dailySpendCapUsd: 5,
       lockTtlSeconds: 600,
       maxProjectBytes: 150_000,
+      previewRequestTimeoutMs: 35_000,
     });
     expect(g.prices["claude-haiku-5-5"]).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
   });
@@ -238,5 +239,16 @@ describe("loadConfig generation group", () => {
     expect(() => loadConfig({ GENERATION_MODEL_GENERATE: "unpriced-model" })).toThrow(/price/);
     expect(() => loadConfig({ GENERATION_GENERATE_TIMEOUT_MS: "400000" })).toThrow(/must not exceed/);
     expect(() => loadConfig({ GENERATION_TIMEOUT_MS: "999999999" })).toThrow(/at most/);
+    expect(() => loadConfig({ GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "60001" })).toThrow(/at most 60000/);
+  });
+
+  it("preview request timeout must outlast the gateway deadline", () => {
+    expect(loadConfig({ GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "12000" }).generation.previewRequestTimeoutMs).toBe(12_000);
+    expect(() => loadConfig({ GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "10000" })).toThrow(
+      /GENERATION_PREVIEW_REQUEST_TIMEOUT_MS \(10000\) must be longer than GATEWAY_DEADLINE_MS \(10000\)/,
+    );
+    expect(() =>
+      loadConfig({ GATEWAY_DEADLINE_MS: "30000", GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "30000" }),
+    ).toThrow(/must be longer than GATEWAY_DEADLINE_MS/);
   });
 });

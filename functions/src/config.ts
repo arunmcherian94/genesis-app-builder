@@ -85,6 +85,12 @@ export interface GenerationConfig {
   maxFiles: number;
   maxFileBytes: number;
   maxProjectBytes: number;
+  /**
+   * Browser-side timeout of one gateway call made by the generated app's
+   * src/lib/highlevel.ts, in milliseconds. Longer than GATEWAY_DEADLINE_MS,
+   * so the gateway answers (with a problem) before the app gives up.
+   */
+  previewRequestTimeoutMs: number;
   /** By model ID. */
   prices: Record<string, ModelPrice>;
 }
@@ -185,6 +191,9 @@ export const MAX_GATEWAY_DEADLINE_MS = 30_000;
 /** Upper bound for HL_READ_RETRY_MAX_ATTEMPTS: more would blow the deadline on backoff alone. */
 export const MAX_READ_RETRY_ATTEMPTS = 5;
 
+/** Upper bound for GENERATION_PREVIEW_REQUEST_TIMEOUT_MS (60 s): a browser call should never wait longer. */
+export const MAX_PREVIEW_REQUEST_TIMEOUT_MS = 60_000;
+
 /** Upper bound for the whole generation run: well inside the function timeout (540 s). */
 export const MAX_GENERATION_TIMEOUT_MS = 540_000;
 
@@ -234,6 +243,8 @@ export const DEFAULTS = {
     maxFiles: 12,
     maxFileBytes: 40_000,
     maxProjectBytes: 150_000,
+    // The gateway deadline cap (30 s) plus a 5 s margin.
+    previewRequestTimeoutMs: 35_000,
     // Estimated cost (D21): USD per million tokens. Edit when prices change.
     prices: {
       "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
@@ -288,7 +299,7 @@ type Env = Record<string, string | undefined>;
 
 /** Builds the config from an environment (process.env by default). */
 export function loadConfig(env: Env = process.env): Config {
-  return {
+  return checkCrossGroup({
     region: nonEmpty(env.FUNCTIONS_REGION) ?? DEFAULTS.region,
     timeoutSeconds: positiveInt(
       "FUNCTION_TIMEOUT_SECONDS",
@@ -339,7 +350,22 @@ export function loadConfig(env: Env = process.env): Config {
     },
     generation: loadGeneration(env),
     highLevel: loadHighLevel(env),
-  };
+  });
+}
+
+/**
+ * Checks between groups. The generated app's own timeout must outlast the
+ * gateway's deadline: otherwise the app gives up while the gateway is still
+ * retrying, and the user sees a timeout instead of the gateway's problem.
+ */
+function checkCrossGroup(config: Config): Config {
+  if (config.generation.previewRequestTimeoutMs <= config.gateway.deadlineMs) {
+    throw new Error(
+      `GENERATION_PREVIEW_REQUEST_TIMEOUT_MS (${config.generation.previewRequestTimeoutMs}) must be longer than ` +
+        `GATEWAY_DEADLINE_MS (${config.gateway.deadlineMs})`,
+    );
+  }
+  return config;
 }
 
 function loadGeneration(env: Env): GenerationConfig {
@@ -420,6 +446,12 @@ function loadGeneration(env: Env): GenerationConfig {
       "GENERATION_MAX_PROJECT_BYTES",
       env.GENERATION_MAX_PROJECT_BYTES,
       d.maxProjectBytes,
+    ),
+    previewRequestTimeoutMs: positiveInt(
+      "GENERATION_PREVIEW_REQUEST_TIMEOUT_MS",
+      env.GENERATION_PREVIEW_REQUEST_TIMEOUT_MS,
+      d.previewRequestTimeoutMs,
+      MAX_PREVIEW_REQUEST_TIMEOUT_MS,
     ),
     prices: Object.fromEntries(Object.entries(d.prices).map(([model, price]) => [model, { ...price }])),
   };
