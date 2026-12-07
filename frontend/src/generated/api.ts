@@ -317,7 +317,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Missing, invalid or expired ID token. */
+        /** @description Missing, invalid or expired credential (Firebase ID token, or a preview pass on the gateway). */
         Unauthenticated: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
