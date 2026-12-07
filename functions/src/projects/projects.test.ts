@@ -32,7 +32,12 @@ function memoryRepo() {
     const p = projects.get(id);
     return p && p.ownerId === uid && p.deletedAtMs === null ? p : undefined;
   };
-  const record = ({ ownerId: _o, deletedAtMs: _d, ...rest }: Stored): ProjectRecord => rest;
+  const record = (p: Stored): ProjectRecord => {
+    const { ownerId, deletedAtMs, ...rest } = p;
+    void ownerId;
+    void deletedAtMs;
+    return rest;
+  };
 
   const repo: ProjectsRepo = {
     async create(input, nowMs) {
