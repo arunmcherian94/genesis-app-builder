@@ -67,6 +67,11 @@ describe("HighLevel spec registry", () => {
       // A paginated list takes a cursor; anything else doesn't.
       const paginated = entry.kind === "list" && entry.pagination.style !== "none";
       expect("cursor" in ((entry.params.properties ?? {}) as object), name).toBe(paginated);
+      // Response fields: listed for every entry, unique, starting with the record's id.
+      const fields = entry.responseFields ?? [];
+      expect(fields[0], name).toBe("id");
+      expect(new Set(fields).size, name).toBe(fields.length);
+      for (const field of fields) expect(field, name).toMatch(/^[A-Za-z][A-Za-z0-9]*$/);
     }
   });
 

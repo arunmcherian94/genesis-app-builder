@@ -42,6 +42,10 @@ function entry(op: OperationSpec): string {
   } else {
     lines.push("Returns the record itself.");
   }
+  if (op.responseFields !== undefined && op.responseFields.length > 0) {
+    const what = op.kind === "list" ? "Each item has" : "The record has";
+    lines.push(`${what}: ${op.responseFields.join(", ")}.`);
+  }
   return lines.join("\n");
 }
 

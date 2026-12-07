@@ -59,6 +59,13 @@ interface OperationBase {
   defaults?: Record<string, string | number | boolean>;
   /** HighLevel API reference page. */
   docsUrl: string;
+  /**
+   * Key fields of each returned item (the record itself for `get`), copied
+   * from the response schema on `docsUrl`. Only fields the docs show; a
+   * subset, not the whole schema. Quoted in the prompt's API reference so the
+   * model uses HighLevel's real field names instead of guessing.
+   */
+  responseFields?: string[];
 }
 
 export interface ListOperationSpec extends OperationBase {

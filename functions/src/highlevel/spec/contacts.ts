@@ -42,6 +42,12 @@ export const contactsOperations: OperationSpec[] = [
     itemsPath: ["contacts"],
     pagination: { style: "searchAfter", limitParam: "pageLimit" },
     docsUrl: "https://marketplace.gohighlevel.com/docs/ghl/contacts/search-contacts-advanced",
+    // Item fields from the 200 response schema on docsUrl (fetched 7 Dec 2026).
+    responseFields: [
+      "id", "contactName", "firstName", "lastName", "email", "phone", "companyName", "tags",
+      "dateAdded", "dateUpdated", "lastActivity", "city", "state", "country", "timezone", "source",
+      "type", "assignedTo",
+    ],
   },
   {
     // https://marketplace.gohighlevel.com/docs/ghl/contacts/get-contact
@@ -66,5 +72,11 @@ export const contactsOperations: OperationSpec[] = [
     paramsIn: { contactId: "path" },
     itemPath: ["contact"],
     docsUrl: "https://marketplace.gohighlevel.com/docs/ghl/contacts/get-contact",
+    // Record fields from the 200 response schema on docsUrl (fetched 7 Dec 2026); note `name` here, `contactName` in search.
+    responseFields: [
+      "id", "name", "firstName", "lastName", "email", "phone", "companyName", "tags", "dateAdded",
+      "dateUpdated", "lastActivity", "address1", "city", "state", "country", "postalCode", "website",
+      "timezone", "source", "type", "assignedTo", "dnd",
+    ],
   },
 ];

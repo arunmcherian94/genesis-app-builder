@@ -117,6 +117,9 @@ describe("apiReference", () => {
     expect(text).toContain("Load more: call again with the same params plus cursor: nextCursor");
     expect(text).toContain("everything comes in one page");
     expect(text).toContain("Give exactly one of: calendarId, groupId, userId.");
+    expect(text).toContain("Each item has: id, contactName, firstName, lastName, email, phone,");
+    expect(text).toContain("The record has: id, name, firstName,");
+    expect(text).toMatch(/### calendars\.getEvents[\s\S]*?Each item has: id, title, startTime, endTime, calendarId,/);
     expect(apiReference()).toBe(text);
   });
 });
