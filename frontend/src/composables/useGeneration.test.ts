@@ -11,6 +11,9 @@ interface FakeStream {
   signal?: AbortSignal
 }
 const streams: FakeStream[] = []
+// useGeneration imports ApiError from lib/api, which imports the Firebase SDK setup; without
+// this mock the real init runs and fails in CI, where there is no Firebase web config.
+vi.mock('@/lib/firebase', () => ({ auth: { currentUser: null } }))
 vi.mock('./useGenerationStream', () => ({
   startGenerationStream: (
     projectId: string,
