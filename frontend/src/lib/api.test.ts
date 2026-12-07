@@ -69,6 +69,33 @@ describe('apiFetch', () => {
     })
   })
 
+  it('reads Retry-After (seconds) into retryAfterSeconds', async () => {
+    const problem = { type: 't', title: 'Too many requests', status: 429, requestId: 'r' }
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(problem), {
+        status: 429,
+        headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '42' },
+      }),
+    )
+    const err = await apiFetch('/v1/x').catch((e: unknown) => e)
+    expect(err).toMatchObject({ status: 429, title: 'Too many requests', retryAfterSeconds: 42 })
+  })
+
+  it('ignores a missing or non-seconds Retry-After', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }))
+    fetchMock.mockResolvedValueOnce(
+      new Response('', {
+        status: 503,
+        headers: { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+      }),
+    )
+    const a = (await apiFetch('/v1/x').catch((e: unknown) => e)) as ApiError
+    const b = (await apiFetch('/v1/x').catch((e: unknown) => e)) as ApiError
+    expect(a.retryAfterSeconds).toBeUndefined()
+    expect(b.retryAfterSeconds).toBeUndefined()
+    expect(b.status).toBe(503)
+  })
+
   it('gives a generic ApiError for a non-problem error response', async () => {
     fetchMock.mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502 }))
     const err = await apiFetch('/v1/x').catch((e: unknown) => e)

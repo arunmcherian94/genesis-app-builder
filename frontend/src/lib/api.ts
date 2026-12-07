@@ -12,6 +12,8 @@ export class ApiError extends Error {
   readonly detail?: string
   readonly requestId?: string
   readonly errors?: Problem['errors']
+  /** Seconds to wait before trying again, from a `Retry-After` header (429, 503). */
+  readonly retryAfterSeconds?: number
 
   constructor(init: {
     status: number
@@ -20,6 +22,7 @@ export class ApiError extends Error {
     detail?: string
     requestId?: string
     errors?: Problem['errors']
+    retryAfterSeconds?: number
   }) {
     super(init.detail ?? init.title)
     this.name = 'ApiError'
@@ -29,11 +32,45 @@ export class ApiError extends Error {
     this.detail = init.detail
     this.requestId = init.requestId
     this.errors = init.errors
+    this.retryAfterSeconds = init.retryAfterSeconds
   }
 }
 
 function isProblem(body: unknown): body is Problem {
   return typeof body === 'object' && body !== null && 'title' in body && 'status' in body
+}
+
+/** `Retry-After` in its seconds form; the HTTP-date form (not sent by our API) is ignored. */
+function parseRetryAfter(raw: string | null): number | undefined {
+  if (raw === null || !/^\s*\d+\s*$/.test(raw)) return undefined
+  return Number(raw)
+}
+
+/**
+ * The login header for an API call: `Authorization: Bearer <ID token>` when signed in, none when
+ * signed out. getIdToken() returns the cached token and refreshes it by itself when near expiry.
+ */
+export async function authHeaders(): Promise<Record<string, string>> {
+  let token: string | undefined
+  try {
+    token = await auth.currentUser?.getIdToken()
+  } catch {
+    throw new ApiError({ status: 0, title: 'Could not authenticate' })
+  }
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+/** A non-2xx response as an ApiError: the problem+json body when there is one, else a generic one. */
+export async function toApiError(res: Response): Promise<ApiError> {
+  const retryAfterSeconds = parseRetryAfter(res.headers.get('Retry-After'))
+  const isProblemJson = res.headers.get('Content-Type')?.includes('application/problem+json')
+  const body: unknown = isProblemJson ? await res.json().catch(() => null) : null
+  if (isProblem(body)) return new ApiError({ ...body, retryAfterSeconds })
+  return new ApiError({
+    status: res.status,
+    title: `Request failed (HTTP ${res.status})`,
+    retryAfterSeconds,
+  })
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -51,25 +88,13 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   else callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
 
   try {
-    // getIdToken() returns the cached token and refreshes it by itself when near expiry.
-    let token: string | undefined
-    try {
-      token = await auth.currentUser?.getIdToken()
-    } catch {
-      throw new ApiError({ status: 0, title: 'Could not authenticate' })
-    }
-    if (token) headers.set('Authorization', `Bearer ${token}`)
+    for (const [name, value] of Object.entries(await authHeaders())) headers.set(name, value)
     const res = await fetch(`${apiBaseUrl}${path}`, {
       ...init,
       headers,
       signal: controller.signal,
     })
-    if (!res.ok) {
-      const isProblemJson = res.headers.get('Content-Type')?.includes('application/problem+json')
-      const body: unknown = isProblemJson ? await res.json().catch(() => null) : null
-      if (isProblem(body)) throw new ApiError(body)
-      throw new ApiError({ status: res.status, title: `Request failed (HTTP ${res.status})` })
-    }
+    if (!res.ok) throw await toApiError(res)
     // 204 No Content (e.g. DELETE) has no body; parsing it would throw.
     if (res.status === 204) return undefined as T
     return (await res.json()) as T

@@ -412,6 +412,14 @@ function checkCrossGroup(config: Config): Config {
         `FUNCTION_TIMEOUT_SECONDS (${config.timeoutSeconds})`,
     );
   }
+  // JSON escaping can roughly double a file's size; a file at the cap must fit so the
+  // contract's 422 answers an over-cap save instead of a 413.
+  if (config.jsonBodyLimitBytes < 2 * config.generation.maxFileBytes) {
+    throw new Error(
+      `JSON_BODY_LIMIT_BYTES (${config.jsonBodyLimitBytes}) must be at least twice ` +
+        `GENERATION_MAX_FILE_BYTES (${config.generation.maxFileBytes})`,
+    );
+  }
   return config;
 }
 

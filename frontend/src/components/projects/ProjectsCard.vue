@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { EllipsisIcon } from '@lucide/vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -75,7 +76,13 @@ function startDelete(p: ProjectItem) {
       <ul v-else class="flex flex-col gap-3" aria-label="Projects">
         <li v-for="p in projects" :key="p.id" class="flex items-center justify-between gap-3">
           <div class="min-w-0">
-            <p class="truncate font-medium" :title="p.name">{{ p.name }}</p>
+            <RouterLink
+              :to="{ name: 'workspace', params: { projectId: p.id } }"
+              class="block truncate font-medium hover:underline"
+              :title="p.name"
+            >
+              {{ p.name }}
+            </RouterLink>
             <p
               v-if="p.description"
               class="text-muted-foreground truncate text-sm"

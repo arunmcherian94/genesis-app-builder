@@ -354,7 +354,7 @@ describe("routing and errors", () => {
         Object.assign(req, { rawBody: Buffer.alloc(rawBytes, 0x20), body: {}, _body: true });
         next();
       });
-      outer.use(makeApp({}, { JSON_BODY_LIMIT_BYTES: "1024" }));
+      outer.use(makeApp({}, { JSON_BODY_LIMIT_BYTES: "1024", GENERATION_MAX_FILE_BYTES: "512" }));
       return outer;
     };
 

@@ -58,6 +58,14 @@ describe('auth guard', () => {
     expect(await outGuard(route('/login', { guestOnly: true }))).toBe(true)
   })
 
+  it('workspace needs sign-in', async () => {
+    const guard = createAuthGuard({ authReady: Promise.resolve(), isSignedIn: () => false })
+    expect(await guard(route('/projects/p1', { requiresAuth: true }))).toEqual({
+      path: '/login',
+      query: { redirect: '/projects/p1' },
+    })
+  })
+
   it('rejects open-redirect targets', async () => {
     const guard = createAuthGuard({ authReady: Promise.resolve(), isSignedIn: () => true })
     for (const bad of ['https://evil.test', '//evil.test', '/\\evil.test', 'javascript:alert(1)']) {
