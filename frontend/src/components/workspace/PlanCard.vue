@@ -21,13 +21,13 @@ defineProps<{
         <section v-if="plan.steps.length">
           <h3 class="mb-1 text-xs font-medium text-muted-foreground">Steps</h3>
           <ul class="list-disc space-y-0.5 pl-4">
-            <li v-for="s in plan.steps" :key="s">{{ s }}</li>
+            <li v-for="(s, i) in plan.steps" :key="`${i}:${s}`">{{ s }}</li>
           </ul>
         </section>
         <section v-if="plan.files.length">
           <h3 class="mb-1 text-xs font-medium text-muted-foreground">Files</h3>
           <ul class="space-y-0.5">
-            <li v-for="f in plan.files" :key="f" class="flex items-center gap-1.5">
+            <li v-for="(f, i) in plan.files" :key="`${i}:${f}`" class="flex items-center gap-1.5">
               <CheckIcon v-if="filesDone.has(f)" class="size-3.5 text-primary" aria-label="Done" />
               <CircleIcon v-else class="size-3.5 text-muted-foreground/50" aria-hidden="true" />
               <span class="font-mono text-xs">{{ f }}</span>
@@ -37,13 +37,15 @@ defineProps<{
         <section v-if="plan.apis.length">
           <h3 class="mb-1 text-xs font-medium text-muted-foreground">APIs</h3>
           <ul class="list-disc space-y-0.5 pl-4">
-            <li v-for="a in plan.apis" :key="a" class="font-mono text-xs">{{ a }}</li>
+            <li v-for="(a, i) in plan.apis" :key="`${i}:${a}`" class="font-mono text-xs">
+              {{ a }}
+            </li>
           </ul>
         </section>
         <section v-if="plan.assumptions.length">
           <h3 class="mb-1 text-xs font-medium text-muted-foreground">Assumptions</h3>
           <ul class="list-disc space-y-0.5 pl-4">
-            <li v-for="a in plan.assumptions" :key="a">{{ a }}</li>
+            <li v-for="(a, i) in plan.assumptions" :key="`${i}:${a}`">{{ a }}</li>
           </ul>
         </section>
       </template>
