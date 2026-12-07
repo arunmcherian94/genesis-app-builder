@@ -138,8 +138,10 @@ export function createApp(config: Config, deps: AppDeps): Express {
         callback(null, origin !== undefined && isAllowedOrigin(origin));
       },
       credentials: false,
-      // Lets browser code read the request id of a failed call.
-      exposedHeaders: [REQUEST_ID_HEADER],
+      // Lets browser code read the request id of a failed call, and the
+      // back-off headers: the generated app runs cross-origin (Sandpack) and
+      // must read Retry-After and the RateLimit-* headers to slow down.
+      exposedHeaders: [REQUEST_ID_HEADER, "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"],
     }),
   );
 

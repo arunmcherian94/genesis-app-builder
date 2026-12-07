@@ -341,6 +341,8 @@ describe("routing and errors", () => {
     // Exposed to browser code through CORS.
     const cors = await request(app).get("/v1/health").set("Origin", HOSTING);
     expect(cors.headers["access-control-expose-headers"]).toMatch(/X-Request-Id/i);
+    // The back-off headers too (the gateway's 429/503 answers).
+    expect(cors.headers["access-control-expose-headers"]).toMatch(/Retry-After/i);
   });
 
   it("413 when the runtime-parsed body is over the limit", async () => {
