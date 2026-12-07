@@ -57,6 +57,7 @@ export interface paths {
          * Start connecting a HighLevel sub-account
          * @description Returns HighLevel's authorize URL with a random, single-use `state` for the caller.
          *     The browser then navigates to it; HighLevel redirects back to `/v1/oauth/callback`.
+         *     Rate-limited per user (a token bucket); over the limit is `429` with `Retry-After`.
          */
         post: operations["startOAuth"];
         delete?: never;
@@ -515,6 +516,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             405: components["responses"]["MethodNotAllowed"];
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
             "4XX": components["responses"]["ClientError"];
         };
