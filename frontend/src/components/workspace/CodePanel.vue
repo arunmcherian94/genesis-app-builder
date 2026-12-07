@@ -50,7 +50,7 @@ const canSave = computed(() => activeDirty.value && !activeReadOnly.value && !pr
       />
     </nav>
     <div class="flex min-w-0 flex-1 flex-col">
-      <div class="flex shrink-0 overflow-x-auto border-b" role="tablist" aria-label="Open files">
+      <div class="flex shrink-0 overflow-x-auto border-b" role="group" aria-label="Open files">
         <div
           v-for="tab in openTabs"
           :key="tab"
@@ -61,9 +61,8 @@ const canSave = computed(() => activeDirty.value && !activeReadOnly.value && !pr
         >
           <button
             type="button"
-            role="tab"
             class="flex items-center gap-1"
-            :aria-selected="tab === activeTab"
+            :aria-current="tab === activeTab ? 'true' : undefined"
             @click="emit('open', tab)"
           >
             <LockIcon v-if="readOnly.has(tab)" class="size-3" aria-hidden="true" />
