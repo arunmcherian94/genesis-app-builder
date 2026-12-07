@@ -132,7 +132,7 @@ describe("loadConfig", () => {
   });
 
   it("accepts a timeout at the 3600 s platform maximum", () => {
-    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "3600" }).timeoutSeconds).toBe(3600);
+    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "3600", GENERATION_LOCK_TTL_SECONDS: "3600" }).timeoutSeconds).toBe(3600);
     const small = {
       GENERATION_TIMEOUT_MS: "1",
       GENERATION_GENERATE_TIMEOUT_MS: "1",
