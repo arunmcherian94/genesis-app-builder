@@ -219,6 +219,12 @@ export const MAX_LLM_START_RETRIES = 5;
 /** Upper bound for the whole generation run: well inside the function timeout (540 s). */
 export const MAX_GENERATION_TIMEOUT_MS = 540_000;
 
+/**
+ * Time kept free after the generation deadline for saving files, the
+ * snapshot and the final event, inside the function timeout.
+ */
+export const GENERATION_SAVE_MARGIN_MS = 30_000;
+
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
@@ -389,6 +395,21 @@ function checkCrossGroup(config: Config): Config {
     throw new Error(
       `GENERATION_PREVIEW_REQUEST_TIMEOUT_MS (${config.generation.previewRequestTimeoutMs}) must be longer than ` +
         `GATEWAY_DEADLINE_MS (${config.gateway.deadlineMs})`,
+    );
+  }
+  // The run, plus the save after it, must end before the platform kills the function.
+  const functionMs = config.timeoutSeconds * 1000;
+  if (config.generation.timeoutMs + GENERATION_SAVE_MARGIN_MS >= functionMs) {
+    throw new Error(
+      `GENERATION_TIMEOUT_MS (${config.generation.timeoutMs}) plus the save margin (${GENERATION_SAVE_MARGIN_MS}) ` +
+        `must be shorter than FUNCTION_TIMEOUT_SECONDS (${config.timeoutSeconds} s)`,
+    );
+  }
+  // A lock that expires while the function can still be running lets a second run start.
+  if (config.generation.lockTtlSeconds < config.timeoutSeconds) {
+    throw new Error(
+      `GENERATION_LOCK_TTL_SECONDS (${config.generation.lockTtlSeconds}) must not be shorter than ` +
+        `FUNCTION_TIMEOUT_SECONDS (${config.timeoutSeconds})`,
     );
   }
   return config;

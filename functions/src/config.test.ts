@@ -31,6 +31,9 @@ describe("loadConfig", () => {
     const config = loadConfig({
       FUNCTIONS_REGION: "europe-west1",
       FUNCTION_TIMEOUT_SECONDS: "60",
+      GENERATION_TIMEOUT_MS: "20000",
+      GENERATION_GENERATE_TIMEOUT_MS: "10000",
+      GENERATION_LOCK_TTL_SECONDS: "60",
       CORS_ALLOWED_ORIGINS: " https://a.example , ,https://*-b.example ",
     });
     expect(config).toMatchObject({
@@ -105,6 +108,21 @@ describe("loadConfig", () => {
     expect(config).toEqual(loadConfig({}));
   });
 
+  it("requires the generation run plus the save margin to fit in the function timeout", () => {
+    expect(() => loadConfig({ FUNCTION_TIMEOUT_SECONDS: "300" })).toThrow("GENERATION_TIMEOUT_MS");
+    expect(() =>
+      loadConfig({ FUNCTION_TIMEOUT_SECONDS: "390", GENERATION_LOCK_TTL_SECONDS: "600" }),
+    ).toThrow("GENERATION_TIMEOUT_MS");
+    expect(() =>
+      loadConfig({ FUNCTION_TIMEOUT_SECONDS: "391", GENERATION_LOCK_TTL_SECONDS: "600" }),
+    ).not.toThrow();
+  });
+
+  it("requires the generation lock to outlive the function timeout", () => {
+    expect(() => loadConfig({ GENERATION_LOCK_TTL_SECONDS: "539" })).toThrow("GENERATION_LOCK_TTL_SECONDS");
+    expect(() => loadConfig({ GENERATION_LOCK_TTL_SECONDS: "540" })).not.toThrow();
+  });
+
   it("rejects an invalid timeout", () => {
     for (const value of ["0", "-5", "1.5", "abc"]) {
       expect(() => loadConfig({ FUNCTION_TIMEOUT_SECONDS: value })).toThrow(
@@ -115,7 +133,11 @@ describe("loadConfig", () => {
 
   it("accepts a timeout at the 3600 s platform maximum", () => {
     expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "3600" }).timeoutSeconds).toBe(3600);
-    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "1" }).timeoutSeconds).toBe(1);
+    const small = {
+      GENERATION_TIMEOUT_MS: "1",
+      GENERATION_GENERATE_TIMEOUT_MS: "1",
+    };
+    expect(loadConfig({ ...small, FUNCTION_TIMEOUT_SECONDS: "31" }).timeoutSeconds).toBe(31);
   });
 
   it("rejects a timeout above the 3600 s platform maximum", () => {
