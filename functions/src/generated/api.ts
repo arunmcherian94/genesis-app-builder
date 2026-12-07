@@ -249,6 +249,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{projectId}/snapshots/{snapshotId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                snapshotId: components["parameters"]["SnapshotId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring back the files of a snapshot, as a new snapshot
+         * @description Makes the project's files those of the snapshot, in one transaction. If the project has
+         *     hand edits not yet in a snapshot, a `manual` snapshot of the files as they are is taken
+         *     first. Files not in the snapshot are deleted; the others are written with
+         *     `updatedBy: "restore"` when their content differs. The files Genesis writes itself
+         *     (`src/lib/highlevel.ts`, `app.manifest.json`) are rebuilt from today's module and a scan
+         *     of the restored files, not copied from the snapshot. The result is recorded as a new
+         *     `restore` snapshot (with `restoredFrom`), and the project's `passVersion` goes up by one,
+         *     so earlier preview passes stop working. No body.
+         *     A project that is missing, deleted or not the caller's is 404, and so is a snapshot ID
+         *     that is not in this project. A restore while a generation of this project is running is
+         *     409 (`generation-in-progress`). A snapshot stored in a format this server cannot read is 422.
+         */
+        post: operations["restoreSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/gateway/{resource}/{operation}": {
         parameters: {
             query?: never;
@@ -369,6 +402,16 @@ export interface components {
             size: number;
             /** Format: date-time */
             updatedAt: string;
+        };
+        SnapshotRestored: {
+            /** @description The new `restore` snapshot, now the project's latest. */
+            snapshotId: string;
+            /** @description The snapshot whose files were brought back. */
+            restoredFrom: string;
+            /** @description The snapshot of the hand edits taken first, or null when there were none. */
+            manualSnapshotId: string | null;
+            /** @description The project's new pass version; passes of earlier versions are refused. */
+            passVersion: number;
         };
         GenerationCreate: {
             /**
@@ -604,6 +647,7 @@ export interface components {
     };
     parameters: {
         ProjectId: string;
+        SnapshotId: string;
     };
     requestBodies: never;
     headers: {
@@ -964,6 +1008,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileSaved"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
+        };
+    };
+    restoreSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+                snapshotId: components["parameters"]["SnapshotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restore snapshot and the project's new pass version. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotRestored"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
