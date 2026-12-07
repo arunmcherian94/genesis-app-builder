@@ -16,9 +16,13 @@
 import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
 
 import type { components } from "../generated/api.js";
+import { encodePath, MANIFEST_PATH, normalisePath } from "../lib/paths.js";
 import { firestoreProjectsRepo, type ProjectRecord } from "../projects/repo.js";
 import type { BudgetSnapshot } from "./budget.js";
+import { HIGHLEVEL_MODULE_PATH, highlevelModuleSource } from "./highlevelModule.js";
+import { buildManifest, manifestJson } from "./manifest.js";
 import type { HistoryMessage } from "./prompt.js";
+import { RESERVED_PATHS, SERVER_OWNED_PATHS } from "./validator.js";
 
 /** Schema version of the browser-read documents this module writes (additive changes only). */
 export const GENERATION_SCHEMA_VERSION = 1;
@@ -116,6 +120,65 @@ export interface RunUsage {
   costUsd: number;
 }
 
+/** Format of a snapshot whose files are inline in the document. */
+export const SNAPSHOT_FORMAT = "inline-v1";
+
+/** Firestore's cap on writes in one batch or transaction. */
+export const MAX_WRITES_PER_COMMIT = 500;
+
+/**
+ * Most content bytes in one snapshot document. Firestore caps a document at
+ * 1 MiB (1,048,576 bytes); this leaves room for paths and field names. The
+ * project cap (GENERATION_MAX_PROJECT_BYTES, ~150 KB) keeps real snapshots far below it.
+ */
+export const MAX_SNAPSHOT_CONTENT_BYTES = 1_000_000;
+
+export interface SaveInput {
+  uid: string;
+  projectId: string;
+  generationId: string;
+  /** The files that passed validation, as the model wrote them. */
+  files: { path: string; content: string }[];
+  /** Paths the model deleted. */
+  deletes: string[];
+  /** The assistant's chat answer. */
+  summary: string;
+  /** Browser-side timeout of one gateway call, baked into src/lib/highlevel.ts. */
+  requestTimeoutMs: number;
+}
+
+export interface SaveOutput {
+  snapshotId: string;
+  /** The snapshot of the hand edits taken first, or null when there were none. */
+  manualSnapshotId: string | null;
+  /** By path; server-owned files only when their content changed. */
+  changedFiles: ChangedFile[];
+  scopes: string[];
+  manifestFunctions: string[];
+  /** The project's new passVersion. */
+  passVersion: number;
+}
+
+export type SaveErrorCode =
+  | "nothing-to-save"
+  | "invalid-path"
+  | "server-owned-path"
+  | "duplicate-path"
+  | "too-many-writes"
+  | "snapshot-too-large"
+  | "project-not-found";
+
+/** saveResult refused; nothing was written. */
+export class SaveError extends Error {
+  constructor(
+    readonly code: SaveErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SaveError";
+  }
+}
+
 export const EMPTY_USAGE: RunUsage = { calls: [], inputTokens: 0, outputTokens: 0, costUsd: 0 };
 
 /** The problem that ended a run, without the per-request fields. */
@@ -137,7 +200,11 @@ export interface NewRun {
   limits: BudgetSnapshot["limits"];
 }
 
-/** Progress fields; only those given are written. Never file content (plan open question 3). */
+/**
+ * Progress fields; only those given are written. Never file content: a
+ * refresh mid-run shows stage, plan and files done, and the code appears
+ * when the run ends (no rewriting a document of up to 150 KB every 2 s).
+ */
 export interface ProgressPatch {
   status?: ActiveStatus;
   stage?: StageName;
@@ -202,6 +269,21 @@ export interface GenerationRepo {
   finishRun(uid: string, projectId: string, generationId: string, result: FinishResult): Promise<void>;
   /** Adds estimated USD to today's spend counter (UTC), in a transaction. Zero is a no-op. */
   addSpend(usd: number): Promise<void>;
+  /**
+   * Applies a run's files in ONE atomic commit (S6 AC9). A transaction, so
+   * it reads the project and its files at commit time and the hand-edit
+   * check, the manual snapshot and the changes all see the same state:
+   *  1. if the project has unsnapshotted hand edits, a `manual` snapshot of the files as they are;
+   *  2. the changed files and the deletes;
+   *  3. the server-owned src/lib/highlevel.ts and app.manifest.json, rewritten;
+   *  4. a `generation` snapshot of the whole resulting project;
+   *  5. the project: latestSnapshotId, passVersion + 1, manifestFunctions, hasUnsnapshottedEdits false;
+   *  6. the assistant's summary message.
+   * Throws SaveError, writing nothing, when there is nothing to save, a path
+   * is invalid, server-owned, reserved or repeated, the commit would be too
+   * large, or the project is gone (deleted mid-run or not the caller's).
+   */
+  saveResult(input: SaveInput): Promise<SaveOutput>;
 }
 
 function finiteNumber(value: unknown): number {
@@ -224,6 +306,53 @@ function toHistory(data: DocumentData): HistoryMessage | null {
   if (typeof kind !== "string" || !KINDS.has(kind)) return null;
   if (typeof text !== "string") return null;
   return { role: role as HistoryMessage["role"], kind: kind as HistoryMessage["kind"], text };
+}
+
+function utf8Bytes(text: string): number {
+  return Buffer.byteLength(text, "utf8");
+}
+
+function byPath(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const isServerOwnedOrReserved = (path: string) => SERVER_OWNED_PATHS.includes(path) || RESERVED_PATHS.includes(path);
+
+/**
+ * Checks the model's paths before anything is read or written: each goes
+ * through the path function and must not be server-owned, reserved or listed
+ * twice (a write and a delete of one path included). Returns them canonical.
+ */
+export function checkModelPaths(
+  files: readonly { path: string; content: string }[],
+  deletes: readonly string[],
+): { files: { path: string; content: string }[]; deletes: string[] } {
+  if (files.length === 0 && deletes.length === 0) throw new SaveError("nothing-to-save", "No files or deletes to save.");
+  const seen = new Set<string>();
+  const canonical = (raw: string): string => {
+    const result = normalisePath(raw);
+    if (!result.ok) throw new SaveError("invalid-path", `${raw}: ${result.reason}`);
+    if (isServerOwnedOrReserved(result.path)) {
+      throw new SaveError("server-owned-path", `${result.path} is written by Genesis, never by the model.`);
+    }
+    if (seen.has(result.path)) throw new SaveError("duplicate-path", `${result.path} is listed more than once.`);
+    seen.add(result.path);
+    return result.path;
+  };
+  return {
+    files: files.map((f) => ({ path: canonical(f.path), content: f.content })),
+    deletes: deletes.map(canonical),
+  };
+}
+
+/** Snapshot files sorted by path, with their count and content bytes; throws when too large for one document. */
+function snapshotFiles(files: ReadonlyMap<string, string>) {
+  const list = [...files.entries()].sort(([a], [b]) => byPath(a, b)).map(([path, content]) => ({ path, content }));
+  const totalBytes = list.reduce((sum, f) => sum + utf8Bytes(f.content), 0);
+  if (totalBytes > MAX_SNAPSHOT_CONTENT_BYTES) {
+    throw new SaveError("snapshot-too-large", `A snapshot of ${totalBytes} bytes does not fit in one document.`);
+  }
+  return { files: list, fileCount: list.length, totalBytes };
 }
 
 /** `db` is a getter so firebase-admin initialises on first use, not at import. */
@@ -398,6 +527,136 @@ export function firestoreGenerationRepo(db: () => Firestore, now: () => Date = (
         const ref = fs.collection(SPEND_COLLECTION).doc(utcDayKey(now().getTime()));
         const current = finiteNumber((await tx.get(ref)).get("usd"));
         tx.set(ref, { usd: current + usd });
+      });
+    },
+
+    async saveResult(input) {
+      const model = checkModelPaths(input.files, input.deletes);
+      const highlevelSource = highlevelModuleSource({ requestTimeoutMs: input.requestTimeoutMs });
+      const fs = db();
+      const projectRef = project(input.projectId);
+      const filesCol = projectRef.collection("files");
+
+      return fs.runTransaction(async (tx) => {
+        const [projectSnap, filesSnap] = await Promise.all([tx.get(projectRef), tx.get(filesCol)]);
+        const data = projectSnap.data();
+        if (data === undefined || data.ownerId !== input.uid || data.deletedAt !== null) {
+          throw new SaveError("project-not-found", "The project is gone.");
+        }
+        const nowMs = now().getTime();
+        const t = Timestamp.fromMillis(nowMs);
+
+        // The project as stored (the reserved runtime file is never part of a project).
+        const current = new Map<string, string>();
+        for (const doc of filesSnap.docs) {
+          const path = String(doc.get("path"));
+          if (!RESERVED_PATHS.includes(path)) current.set(path, String(doc.get("content") ?? ""));
+        }
+
+        // The project after this run, with the server-owned files rebuilt from it.
+        const next = new Map(current);
+        for (const path of model.deletes) next.delete(path);
+        for (const f of model.files) next.set(f.path, f.content);
+        for (const path of SERVER_OWNED_PATHS) next.delete(path);
+        next.set(HIGHLEVEL_MODULE_PATH, highlevelSource);
+        const manifest = buildManifest(next);
+        next.set(MANIFEST_PATH, manifestJson(manifest));
+
+        const writes = new Map<string, string>();
+        for (const f of model.files) writes.set(f.path, f.content);
+        // Always rewritten, so a hand edit to them can never survive a generation.
+        for (const path of SERVER_OWNED_PATHS) writes.set(path, next.get(path) ?? "");
+        // Deleting a file that isn't there is a no-op: not written, not reported.
+        const deletes = model.deletes.filter((path) => current.has(path));
+
+        // Changes against the stored project; an unchanged rewrite is not a change.
+        const changedFiles: ChangedFile[] = [];
+        for (const [path, content] of writes) {
+          const before = current.get(path);
+          if (before === undefined) changedFiles.push({ path, change: "added" });
+          else if (before !== content) changedFiles.push({ path, change: "modified" });
+        }
+        for (const path of deletes) changedFiles.push({ path, change: "deleted" });
+        changedFiles.sort((a, b) => byPath(a.path, b.path));
+
+        const manual = data.hasUnsnapshottedEdits === true && current.size > 0 ? snapshotFiles(current) : null;
+        const snapshot = snapshotFiles(next);
+        // Manual snapshot + files + deletes + generation snapshot + project + message.
+        const writeCount = (manual ? 1 : 0) + writes.size + deletes.length + 3;
+        if (writeCount > MAX_WRITES_PER_COMMIT) {
+          throw new SaveError("too-many-writes", `${writeCount} writes exceed one commit's ${MAX_WRITES_PER_COMMIT}.`);
+        }
+
+        const snapshots = projectRef.collection("snapshots");
+        const snapshotBase = {
+          ownerId: input.uid,
+          format: SNAPSHOT_FORMAT,
+          restoredFrom: null,
+          schemaVersion: GENERATION_SCHEMA_VERSION,
+        };
+        let manualSnapshotId: string | null = null;
+        if (manual) {
+          const ref = snapshots.doc();
+          manualSnapshotId = ref.id;
+          // One millisecond earlier, so a list by createdAt puts it before the generation snapshot.
+          tx.create(ref, {
+            ...snapshotBase,
+            source: "manual",
+            generationId: null,
+            ...manual,
+            createdAt: Timestamp.fromMillis(nowMs - 1),
+          });
+        }
+
+        for (const [path, content] of writes) {
+          tx.set(filesCol.doc(encodePath(path)), {
+            ownerId: input.uid,
+            path,
+            content,
+            size: utf8Bytes(content),
+            updatedAt: t,
+            updatedBy: "generation",
+            schemaVersion: GENERATION_SCHEMA_VERSION,
+          });
+        }
+        for (const path of deletes) tx.delete(filesCol.doc(encodePath(path)));
+
+        const snapshotRef = snapshots.doc();
+        tx.create(snapshotRef, {
+          ...snapshotBase,
+          source: "generation",
+          generationId: input.generationId,
+          ...snapshot,
+          createdAt: t,
+        });
+
+        const passVersion = Number(data.passVersion) + 1;
+        tx.update(projectRef, {
+          latestSnapshotId: snapshotRef.id,
+          passVersion,
+          manifestFunctions: manifest.functions,
+          hasUnsnapshottedEdits: false,
+          updatedAt: t,
+        });
+
+        tx.create(projectRef.collection("messages").doc(), {
+          ownerId: input.uid,
+          role: "assistant",
+          kind: "summary",
+          text: input.summary,
+          generationId: input.generationId,
+          createdAt: t,
+          schemaVersion: GENERATION_SCHEMA_VERSION,
+        });
+
+        return {
+          snapshotId: snapshotRef.id,
+          manualSnapshotId,
+          changedFiles,
+          scopes: manifest.scopes,
+          manifestFunctions: manifest.functions,
+          passVersion,
+        };
       });
     },
   };
