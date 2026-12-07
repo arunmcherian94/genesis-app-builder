@@ -215,6 +215,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{projectId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save a hand edit to an existing project file
+         * @description Replaces the content of one file the project already has, and marks the project as
+         *     having edits not yet in a snapshot. The path is in the body, not the URL, and goes
+         *     through the same path rules as generated files. Only generations create or delete
+         *     files, so a path the project does not have is 404. A project that is missing, deleted
+         *     or not the caller's is 404. A save while a generation of this project is running is
+         *     409 (`generation-in-progress`); a run in another project does not block it.
+         *     422 (`validation-failed`, the field named in `errors[]`): `/path` when it breaks the
+         *     path rules or names a file Genesis writes itself (`src/lib/highlevel.ts`,
+         *     `app.manifest.json`) or the preview's reserved `src/lib/genesisRuntime.ts`; `/content`
+         *     when the file is over the per-file byte cap (`GENERATION_MAX_FILE_BYTES`) or the save
+         *     would take the project over the project byte cap (`GENERATION_MAX_PROJECT_BYTES`,
+         *     counting the files the model writes, not the server-owned ones). Byte sizes are UTF-8.
+         *     The content is not run through the generation validator.
+         */
+        put: operations["saveFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/gateway/{resource}/{operation}": {
         parameters: {
             query?: never;
@@ -321,6 +355,20 @@ export interface components {
         };
         ProjectList: {
             items: components["schemas"]["Project"][];
+        };
+        FileSave: {
+            /** @description The file's path, for example `src/App.vue` (not its document ID). */
+            path: string;
+            /** @description The whole new content. Its byte caps are server settings, checked by the server. */
+            content: string;
+        };
+        FileSaved: {
+            /** @description The canonical path the file is stored under. */
+            path: string;
+            /** @description The content's size in UTF-8 bytes. */
+            size: number;
+            /** Format: date-time */
+            updatedAt: string;
         };
         GenerationCreate: {
             /**
@@ -890,6 +938,40 @@ export interface operations {
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Internal"];
             503: components["responses"]["ServiceUnavailable"];
+            "4XX": components["responses"]["ClientError"];
+        };
+    };
+    saveFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSave"];
+            };
+        };
+        responses: {
+            /** @description The saved file. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileSaved"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            500: components["responses"]["Internal"];
             "4XX": components["responses"]["ClientError"];
         };
     };
