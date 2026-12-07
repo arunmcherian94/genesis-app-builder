@@ -171,7 +171,7 @@ describe("loadConfig", () => {
 
   it("json body limit default and bounds", () => {
     expect(loadConfig({}).jsonBodyLimitBytes).toBe(100 * 1024);
-    expect(loadConfig({ JSON_BODY_LIMIT_BYTES: "2048" }).jsonBodyLimitBytes).toBe(2048);
+    expect(loadConfig({ JSON_BODY_LIMIT_BYTES: "2048", GENERATION_MAX_FILE_BYTES: "1024" }).jsonBodyLimitBytes).toBe(2048);
     expect(() => loadConfig({ JSON_BODY_LIMIT_BYTES: "0" })).toThrow(
       "JSON_BODY_LIMIT_BYTES must be a positive integer",
     );

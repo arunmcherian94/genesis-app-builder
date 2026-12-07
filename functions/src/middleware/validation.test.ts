@@ -120,7 +120,7 @@ describe("request validation", () => {
   });
 
   it("413 for a body over the configured limit", async () => {
-    const { app, handler } = makeApp({ JSON_BODY_LIMIT_BYTES: "32" });
+    const { app, handler } = makeApp({ JSON_BODY_LIMIT_BYTES: "32", GENERATION_MAX_FILE_BYTES: "16" });
     const res = await post(app, JSON.stringify({ name: "x".repeat(64) }));
     expectProblem(res, 413, GENERIC_PROBLEM_TYPE);
     expect(res.body.title).toBe("Payload Too Large");
