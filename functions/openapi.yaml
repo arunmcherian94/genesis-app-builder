@@ -398,6 +398,56 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/projects/{projectId}/files:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    put:
+      operationId: saveFile
+      summary: Save a hand edit to an existing project file
+      description: |
+        Replaces the content of one file the project already has, and marks the project as
+        having edits not yet in a snapshot. The path is in the body, not the URL, and goes
+        through the same path rules as generated files. Only generations create or delete
+        files, so a path the project does not have is 404. A project that is missing, deleted
+        or not the caller's is 404. A save while a generation of this project is running is
+        409 (`generation-in-progress`); a run in another project does not block it.
+        422 (`validation-failed`, the field named in `errors[]`): `/path` when it breaks the
+        path rules or names a file Genesis writes itself (`src/lib/highlevel.ts`,
+        `app.manifest.json`) or the preview's reserved `src/lib/genesisRuntime.ts`; `/content`
+        when the file is over the per-file byte cap (`GENERATION_MAX_FILE_BYTES`) or the save
+        would take the project over the project byte cap (`GENERATION_MAX_PROJECT_BYTES`,
+        counting the files the model writes, not the server-owned ones). Byte sizes are UTF-8.
+        The content is not run through the generation validator.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileSave"
+      responses:
+        "200":
+          description: The saved file.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileSaved"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
   /v1/gateway/{resource}/{operation}:
     parameters:
       - name: resource
@@ -654,6 +704,33 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Project"
+    FileSave:
+      type: object
+      additionalProperties: false
+      required: [path, content]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The file's path, for example `src/App.vue` (not its document ID).
+        content:
+          type: string
+          description: The whole new content. Its byte caps are server settings, checked by the server.
+    FileSaved:
+      type: object
+      additionalProperties: false
+      required: [path, size, updatedAt]
+      properties:
+        path:
+          type: string
+          description: The canonical path the file is stored under.
+        size:
+          type: integer
+          description: The content's size in UTF-8 bytes.
+        updatedAt:
+          type: string
+          format: date-time
     GenerationCreate:
       type: object
       additionalProperties: false
