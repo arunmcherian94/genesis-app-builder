@@ -7,6 +7,8 @@ import { defineSecret } from "firebase-functions/params";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { firestoreGatewayRepo } from "./gateway/repo.js";
+import { anthropicLlmClient, type LlmClient } from "./generation/llm.js";
+import { firestoreGenerationRepo } from "./generation/repo.js";
 import { refreshToken } from "./highlevel/oauthClient.js";
 import { firestore, verifyFirebaseIdToken } from "./lib/firebase.js";
 import { firestoreRateLimiter } from "./lib/tokenBucket.js";
@@ -26,8 +28,22 @@ const hlClientId = defineSecret("HL_CLIENT_ID");
 const hlClientSecret = defineSecret("HL_CLIENT_SECRET");
 // Signs preview passes (HS256, at least 32 bytes).
 const passSigningSecret = defineSecret("PASS_SIGNING_SECRET");
+// Anthropic API key for the generation calls (S6).
+const anthropicApiKey = defineSecret("ANTHROPIC_API_KEY");
 
 const projectsRepo = firestoreProjectsRepo(firestore);
+const gatewayRepo = firestoreGatewayRepo(firestore);
+const accessProvider = {
+  getAccess: (uid: string, locationId: string, requestId: string) => tokens().getAccess(uid, locationId, requestId),
+};
+
+// The model client, built on the first generation: the secret's value only
+// exists at run time, never at deploy analysis.
+let llmClient: LlmClient | undefined;
+function llm(): LlmClient {
+  llmClient ??= anthropicLlmClient(anthropicApiKey.value(), { maxRetries: config.generation.llmStartRetries });
+  return llmClient;
+}
 
 // HighLevel access tokens with single-flight refresh. Built on first use:
 // it needs the Firestore client, which must not initialise at import.
@@ -63,8 +79,12 @@ setGlobalOptions({
   maxInstances: config.maxInstances,
 });
 
+// Streaming: a 2nd-gen function (Cloud Run) sends each res.write as it
+// happens. The function timeout (FUNCTION_TIMEOUT_SECONDS, default 540 s)
+// must stay above the whole generation run (GENERATION_TIMEOUT_MS, default
+// 360 s) plus the save.
 export const api = onRequest(
-  { secrets: [hlClientId, hlClientSecret, passSigningSecret] },
+  { secrets: [hlClientId, hlClientSecret, passSigningSecret, anthropicApiKey] },
   createApp(config, {
     verifyIdToken: verifyFirebaseIdToken,
     oauth: {
@@ -78,10 +98,17 @@ export const api = onRequest(
     projects: { repo: projectsRepo },
     gateway: {
       projects: projectsRepo,
-      repo: firestoreGatewayRepo(firestore),
-      tokens: { getAccess: (uid, locationId, requestId) => tokens().getAccess(uid, locationId, requestId) },
+      repo: gatewayRepo,
+      tokens: accessProvider,
       rateLimiter,
       passSecret: () => passSigningSecret.value(),
+    },
+    generation: {
+      repo: firestoreGenerationRepo(firestore),
+      locations: gatewayRepo,
+      rateLimiter,
+      llm,
+      tokens: accessProvider,
     },
   }),
 );
