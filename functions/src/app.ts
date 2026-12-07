@@ -63,7 +63,7 @@ export interface AppDeps {
   /** Mounts the routes; defaults to the real API. Tests pass their own. */
   mountRoutes?: (router: Router) => void;
   /**
-   * OAuth connect (S3): Firestore repo, secrets getter, fetch. index.ts
+   * OAuth connect (S3): Firestore repo, secrets getter, fetch, rate limiter. index.ts
    * always passes it; tests that don't exercise OAuth may leave it out, and
    * then the /v1/oauth routes are not mounted (404).
    */
@@ -83,7 +83,12 @@ export function mountApiRoutes(router: Router, config: Config, deps: AppDeps, lo
   });
   router.use(meRoutes());
   if (deps.oauth !== undefined) {
-    router.use(oauthRoutes({ config: config.highLevel, deps: deps.oauth, logger }, config.appBaseUrl));
+    router.use(
+      oauthRoutes(
+        { config: config.highLevel, deps: deps.oauth, logger, startRateLimit: config.oauthStartRateLimit },
+        config.appBaseUrl,
+      ),
+    );
   }
   if (deps.projects !== undefined) {
     router.use(projectsRoutes({ deps: deps.projects, listLimit: config.projectsListLimit, logger }));

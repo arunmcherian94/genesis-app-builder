@@ -5,6 +5,7 @@ import { Router, type ErrorRequestHandler, type Request, type Response } from "e
 
 import type { components } from "../generated/api.js";
 import type { Logger } from "../lib/logger.js";
+import { oauthStartUserKey, sendRateLimited } from "../lib/tokenBucket.js";
 import { requireUid } from "../middleware/auth.js";
 import { handleCallback, startOAuth, type CallbackQuery, type OAuthContext } from "./service.js";
 
@@ -43,8 +44,24 @@ export function readCookie(header: string | undefined, name: string): string | u
 export function oauthRoutes(ctx: OAuthContext, appBaseUrl: string): Router {
   const router = Router();
 
-  router.post("/v1/oauth/start", async (_req: Request, res: Response<OAuthStart>) => {
-    const started = await startOAuth(ctx, requireUid(res), String(res.locals.requestId));
+  // One token per start from the caller's bucket, before any state is written. Rate-limit
+  // headers go on the 429 only (as documented in openapi.yaml).
+  router.post("/v1/oauth/start", async (req: Request, res: Response<OAuthStart>) => {
+    const uid = requireUid(res);
+    const requestId = String(res.locals.requestId);
+    const decision = await ctx.deps.rateLimiter.take(oauthStartUserKey(uid), ctx.startRateLimit);
+    if (!decision.allowed) {
+      ctx.logger.warn("oauth", {
+        requestId,
+        step: "start",
+        outcome: "rate_limited",
+        uid,
+        retryAfterSeconds: decision.retryAfterSeconds,
+      });
+      sendRateLimited(req, res, decision);
+      return;
+    }
+    const started = await startOAuth(ctx, uid, requestId);
     res.status(200).json(started);
   });
 

@@ -5,7 +5,7 @@
 // Logging: one "oauth" line per start and per callback outcome, with
 // requestId, uid and locationId. Never the code, state (or its hash), the
 // cookie, tokens or client secret.
-import type { HighLevelConfig } from "../config.js";
+import type { HighLevelConfig, RateLimitConfig } from "../config.js";
 import {
   exchangeCode,
   getLocationName,
@@ -14,6 +14,7 @@ import {
   type TokenSet,
 } from "../highlevel/oauthClient.js";
 import type { Logger } from "../lib/logger.js";
+import type { RateLimiter } from "../lib/tokenBucket.js";
 import type { OAuthRepo } from "./repo.js";
 import { cookieMatchesState, hashState, newState } from "./state.js";
 
@@ -30,12 +31,16 @@ export interface OAuthDeps {
   fetch?: FetchFn;
   /** Clock, epoch ms; tests pin it. */
   now?: () => number;
+  /** Token buckets for the per-user start limit (Firestore when deployed, a fake in tests). */
+  rateLimiter: RateLimiter;
 }
 
 export interface OAuthContext {
   config: HighLevelConfig;
   deps: OAuthDeps;
   logger: Logger;
+  /** Per-user limit on POST /v1/oauth/start (config.oauthStartRateLimit). */
+  startRateLimit: RateLimitConfig;
 }
 
 /** The `connectError` values the dashboard understands (S3 P1). */

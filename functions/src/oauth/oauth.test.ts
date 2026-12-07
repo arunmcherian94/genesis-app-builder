@@ -8,6 +8,7 @@ import { createApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import type { FetchFn } from "../highlevel/oauthClient.js";
 import type { Logger } from "../lib/logger.js";
+import { decide, type BucketState, type RateLimiter } from "../lib/tokenBucket.js";
 import type { ConnectionInput, OAuthRepo, SaveResult } from "./repo.js";
 import type { OAuthSecrets } from "./service.js";
 import { hashState, newState } from "./state.js";
@@ -97,7 +98,25 @@ function captureLogger() {
   return { logger, lines };
 }
 
-function setup(opts: { fetch?: FetchFn; env?: Record<string, string> } = {}) {
+/** Never refuses; the per-user limit has its own test with `memoryLimiter`. */
+const unlimited: RateLimiter = {
+  take: async (_key, limit) => ({ allowed: true, limit: limit.burst, remaining: limit.burst, resetSeconds: 0 }),
+};
+
+/** The real bucket maths over a Map, on the pinned clock (the Firestore transaction has its own emulator test). */
+function memoryLimiter() {
+  const buckets = new Map<string, BucketState>();
+  const limiter: RateLimiter = {
+    async take(key, limit) {
+      const { state, decision } = decide(buckets.get(key), NOW, limit);
+      buckets.set(key, state);
+      return decision;
+    },
+  };
+  return { limiter, buckets };
+}
+
+function setup(opts: { fetch?: FetchFn; env?: Record<string, string>; rateLimiter?: RateLimiter } = {}) {
   const mem = memoryRepo();
   const { logger, lines } = captureLogger();
   const fetch = opts.fetch ?? hlFetch({ status: 200, body: tokenBody() });
@@ -107,7 +126,13 @@ function setup(opts: { fetch?: FetchFn; env?: Record<string, string> } = {}) {
       throw new Error("bad token");
     },
     logger,
-    oauth: { repo: mem.repo, secrets: () => SECRETS, fetch, now: () => NOW },
+    oauth: {
+      repo: mem.repo,
+      secrets: () => SECRETS,
+      fetch,
+      now: () => NOW,
+      rateLimiter: opts.rateLimiter ?? unlimited,
+    },
   });
   return { app, fetch, lines, ...mem };
 }
@@ -182,11 +207,53 @@ describe("POST /v1/oauth/start", () => {
     const app = createApp(loadConfig({}), {
       verifyIdToken: async () => ({ uid: UID }),
       logger: captureLogger().logger,
-      oauth: { repo: mem.repo, secrets: () => ({ ...SECRETS, clientSecret: "" }) },
+      oauth: { repo: mem.repo, secrets: () => ({ ...SECRETS, clientSecret: "" }), rateLimiter: unlimited },
     });
     const res = await request(app).post("/v1/oauth/start").set("Authorization", `Bearer ${ID_TOKEN}`);
     expect(res.status).toBe(500);
     expect(mem.states.size).toBe(0);
+  });
+
+  it("start is rate-limited per user", async () => {
+    const { limiter, buckets } = memoryLimiter();
+    const s = setup({
+      rateLimiter: limiter,
+      env: { OAUTH_START_RATE_LIMIT_BURST: "2", OAUTH_START_RATE_LIMIT_PER_MINUTE: "6" },
+    });
+    await start(s.app);
+    await start(s.app);
+
+    const res = await request(s.app).post("/v1/oauth/start").set("Authorization", `Bearer ${ID_TOKEN}`);
+    expect(res.status).toBe(429);
+    expect(res.headers["content-type"]).toMatch(/^application\/problem\+json/);
+    // One token per 10 s, bucket of 2, empty.
+    expect(res.headers["retry-after"]).toBe("10");
+    expect(res.headers["ratelimit-limit"]).toBe("2");
+    expect(res.headers["ratelimit-remaining"]).toBe("0");
+    expect(res.headers["ratelimit-reset"]).toBe("20");
+    expect(res.body).toMatchObject({
+      type: "https://genesis-app-builder-989e5.web.app/problems/rate-limited",
+      status: 429,
+      detail: "Too many requests; try again in 10 seconds.",
+      instance: "/v1/oauth/start",
+    });
+    expect(res.body.requestId).toBe(res.headers["x-request-id"]);
+    // The refused start wrote no state, and the bucket is the caller's own.
+    expect(s.states.size).toBe(2);
+    expect([...buckets.keys()]).toEqual([`os_${UID}`]);
+    expect(s.lines.some((l) => l.startsWith("warn oauth") && l.includes('"outcome":"rate_limited"'))).toBe(true);
+  });
+
+  it("a rate-limiter failure is a 500, not a free pass", async () => {
+    const failing: RateLimiter = {
+      take: async () => {
+        throw new Error("firestore unavailable");
+      },
+    };
+    const s = setup({ rateLimiter: failing });
+    const res = await request(s.app).post("/v1/oauth/start").set("Authorization", `Bearer ${ID_TOKEN}`);
+    expect(res.status).toBe(500);
+    expect(s.states.size).toBe(0);
   });
 });
 
