@@ -24,6 +24,8 @@ interface ImportMetaEnv {
   readonly VITE_GENERATION_CONNECT_TIMEOUT_MS?: string
   /** Generation stream: no bytes for this long ends it as interrupted, in milliseconds (default 45000). */
   readonly VITE_GENERATION_IDLE_TIMEOUT_MS?: string
+  /** After a dropped generation stream, wait this long for the run record, in milliseconds (default 5000). */
+  readonly VITE_GENERATION_RECORD_GRACE_MS?: string
   /** Chat messages and run records shown in the workspace (default 20). */
   readonly VITE_CHAT_HISTORY_LIMIT?: string
 }

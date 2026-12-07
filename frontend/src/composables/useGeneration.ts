@@ -9,6 +9,7 @@ import {
   type Ref,
 } from 'vue'
 import type { components } from '@/generated/api'
+import { generationRecordGraceMs } from '@/config'
 import type { ApiError } from '@/lib/api'
 import {
   startGenerationStream,
@@ -190,8 +191,16 @@ export function useGeneration(projectId: string, latestRecord: Ref<GenerationRec
   let followId: string | null = null
   let abort: AbortController | null = null
   let runToken = 0
+  // Set while waiting for the record of a run whose stream dropped before its record showed up.
+  let graceTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearGrace() {
+    if (graceTimer !== null) clearTimeout(graceTimer)
+    graceTimer = null
+  }
 
   function resetRun() {
+    clearGrace()
     stage.value = null
     round.value = 0
     plan.value = null
@@ -206,6 +215,7 @@ export function useGeneration(projectId: string, latestRecord: Ref<GenerationRec
   }
 
   function finish(result: RunOutcome, id: string | null) {
+    clearGrace()
     if (id !== null) finished.add(id)
     // The files listener holds the truth once a run is over (saved, or failed back to saved).
     streamBuffers.clear()
@@ -303,9 +313,13 @@ export function useGeneration(projectId: string, latestRecord: Ref<GenerationRec
         if (end.generationId === null) return finish({ kind: 'error', problem: LOST_STREAM }, null)
         mode.value = 'record'
         followId = end.generationId
-        if (latestRecord.value?.id === end.generationId) applyRecord(latestRecord.value)
-        // No record to follow. Not marked finished: if its record shows up running, it is followed.
-        else finish({ kind: 'error', problem: LOST_STREAM }, null)
+        if (latestRecord.value?.id === end.generationId) return applyRecord(latestRecord.value)
+        // Its record may not have reached the listener yet: wait for it a little. If it never
+        // comes, the run is lost. Not marked finished: if it shows up running later, it is followed.
+        graceTimer = setTimeout(() => {
+          graceTimer = null
+          finish({ kind: 'error', problem: LOST_STREAM }, null)
+        }, generationRecordGraceMs)
         return
     }
   }
@@ -387,7 +401,12 @@ export function useGeneration(projectId: string, latestRecord: Ref<GenerationRec
     (rec) => {
       if (rec === null || mode.value === 'live') return // a live stream is the truth while it lasts
       if (mode.value === 'record') {
-        if (rec.id === followId) return applyRecord(rec)
+        if (rec.id === followId) {
+          clearGrace()
+          return applyRecord(rec)
+        }
+        // Still waiting for the dropped run's record: this one is an older run.
+        if (graceTimer !== null) return
         // A newer run replaced the one followed, whose end can no longer be seen: stop following.
         mode.value = 'idle'
         followId = null
@@ -401,6 +420,7 @@ export function useGeneration(projectId: string, latestRecord: Ref<GenerationRec
   onScopeDispose(() => {
     runToken++
     abort?.abort()
+    clearGrace()
     if (ticker !== null) clearInterval(ticker)
     ticker = null
   })

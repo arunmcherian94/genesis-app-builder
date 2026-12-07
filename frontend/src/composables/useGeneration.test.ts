@@ -23,6 +23,7 @@ vi.mock('./useGenerationStream', () => ({
     }),
 }))
 
+import { generationRecordGraceMs } from '@/config'
 import { ApiError } from '@/lib/api'
 import { useGeneration, type GenerationRecord } from './useGeneration'
 
@@ -331,15 +332,70 @@ describe('useGeneration: live stream', () => {
     expect(streams[1]!.prompt).toBe('my prompt')
   })
 
-  it('interrupted with no record → error with retry', async () => {
+  it('interrupted, record arrives within the grace period → followed, no error card', async () => {
+    const { gen, latest } = mount()
+    latest.value = record({ id: 'g0', status: 'completed' }) // the previous run
+    const { stream, sent } = await sendLive(gen)
+    stream.emit({ name: 'meta', data: { generationId: 'g9', projectId: 'p1', protocol: 1 } })
+    stream.end({ kind: 'interrupted', reason: 'network', generationId: 'g9' })
+    await sent
+    expect(gen.mode.value).toBe('record')
+    // An update of an older run while waiting is not this run: keep waiting.
+    latest.value = record({ id: 'g0', status: 'completed', summary: 'old' })
+    await nextTick()
+    expect(gen.mode.value).toBe('record')
+    await vi.advanceTimersByTimeAsync(generationRecordGraceMs - 1)
+    latest.value = record({ id: 'g9', stage: 'validating', status: 'validating' })
+    await nextTick()
+    expect(gen.stage.value).toBe('validating')
+    // The grace timer is gone: no error card later.
+    await vi.advanceTimersByTimeAsync(generationRecordGraceMs)
+    expect(gen.mode.value).toBe('record')
+    expect(gen.outcome.value).toBeNull()
+    latest.value = record({ id: 'g9', status: 'completed', summary: 'Done' })
+    await nextTick()
+    expect(gen.outcome.value).toMatchObject({ kind: 'done', event: { generationId: 'g9' } })
+  })
+
+  it('interrupted, record arrives ended within the grace period → its outcome', async () => {
+    const { gen, latest } = mount()
+    const { stream, sent } = await sendLive(gen)
+    stream.end({ kind: 'interrupted', reason: 'closed', generationId: 'g9' })
+    await sent
+    latest.value = record({ id: 'g9', status: 'failed', error: null })
+    await nextTick()
+    expect(gen.mode.value).toBe('idle')
+    expect(gen.outcome.value).toMatchObject({ kind: 'error', problem: { title: 'The run failed' } })
+  })
+
+  it('no record within the grace period → error with retry', async () => {
     const { gen } = mount()
     const { stream, sent } = await sendLive(gen)
     stream.emit({ name: 'meta', data: { generationId: 'g9', projectId: 'p1', protocol: 1 } })
     stream.end({ kind: 'interrupted', reason: 'closed', generationId: 'g9' })
     await sent
+    expect(gen.mode.value).toBe('record')
+    expect(gen.canRetry.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(generationRecordGraceMs - 1)
+    expect(gen.outcome.value).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
     expect(gen.mode.value).toBe('idle')
-    expect(gen.outcome.value?.kind).toBe('error')
+    expect(gen.outcome.value).toMatchObject({
+      kind: 'error',
+      problem: { title: 'Lost the connection to the run' },
+    })
     expect(gen.canRetry.value).toBe(true)
+  })
+
+  it('disposing clears the grace timer', async () => {
+    const { gen, scope } = mount()
+    const { stream, sent } = await sendLive(gen)
+    stream.end({ kind: 'interrupted', reason: 'closed', generationId: 'g9' })
+    await sent
+    scope.stop()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(generationRecordGraceMs)
+    expect(gen.outcome.value).toBeNull()
   })
 
   it('interrupted → record ends completed → its summary', async () => {

@@ -15,6 +15,8 @@ const DEFAULT_DEV_FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
 const DEFAULT_GENERATION_CONNECT_TIMEOUT_MS = 30_000
 // No bytes on the stream for this long ends it as interrupted: three missed 15 s heartbeats.
 const DEFAULT_GENERATION_IDLE_TIMEOUT_MS = 45_000
+// After a dropped stream, how long to wait for the run's record to show up before giving up on it.
+const DEFAULT_GENERATION_RECORD_GRACE_MS = 5_000
 // Chat messages (and generation records) shown in the workspace, newest first.
 const DEFAULT_CHAT_HISTORY_LIMIT = 20
 
@@ -41,6 +43,11 @@ export const generationConnectTimeoutMs: number = positiveInt(
 export const generationIdleTimeoutMs: number = positiveInt(
   import.meta.env.VITE_GENERATION_IDLE_TIMEOUT_MS,
   DEFAULT_GENERATION_IDLE_TIMEOUT_MS,
+)
+
+export const generationRecordGraceMs: number = positiveInt(
+  import.meta.env.VITE_GENERATION_RECORD_GRACE_MS,
+  DEFAULT_GENERATION_RECORD_GRACE_MS,
 )
 
 export const chatHistoryLimit: number = positiveInt(
