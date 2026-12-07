@@ -14,6 +14,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   orderBy,
   query,
   setDoc,
@@ -82,6 +83,7 @@ beforeEach(async () => {
     await setDoc(doc(db, `projects/${LIVE}/files/f1`), { ownerId: OWNER, path: "src/App.vue" });
     await setDoc(doc(db, `projects/${OTHERS}/files/f1`), { ownerId: OTHER, path: "src/App.vue" });
     await setDoc(doc(db, `projects/${LIVE}/messages/m1`), { ownerId: OWNER, role: "user", createdAt: Timestamp.fromMillis(1) });
+    await setDoc(doc(db, `projects/${LIVE}/snapshots/s1`), { ownerId: OWNER, source: "generation", createdAt: Timestamp.fromMillis(1) });
     await setDoc(doc(db, `locks/${OWNER}`), { generationId: "g1", projectId: LIVE });
     await setDoc(doc(db, `quotas/gen_${OWNER}_2026-12-07`), { count: 1 });
     await setDoc(doc(db, "spend/2026-12-07"), { usd: 0.5 });
@@ -182,6 +184,23 @@ describe("generation collections", () => {
   it("another user can't run the messages query, and the owner can't without the ownerId filter", async () => {
     await assertFails(getDocs(latestMessages(otherDb())));
     await assertFails(getDocs(query(collection(ownerDb(), `projects/${LIVE}/messages`), orderBy("createdAt", "desc"))));
+  });
+
+  // The Snapshots sheet's query (S8): latest 20, newest first.
+  const latestSnapshots = (db: ReturnType<typeof ownerDb>) =>
+    query(
+      collection(db, `projects/${LIVE}/snapshots`),
+      where("ownerId", "==", OWNER),
+      orderBy("createdAt", "desc"),
+      limit(20),
+    );
+
+  it("owner's snapshots query passes", async () => {
+    await assertSucceeds(getDocs(latestSnapshots(ownerDb())));
+  });
+
+  it("another user can't run the snapshots query", async () => {
+    await assertFails(getDocs(latestSnapshots(otherDb())));
   });
 });
 
