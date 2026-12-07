@@ -8,6 +8,7 @@ import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { firestore, verifyFirebaseIdToken } from "./lib/firebase.js";
 import { firestoreOAuthRepo } from "./oauth/repo.js";
+import { firestoreProjectsRepo } from "./projects/repo.js";
 
 const config = loadConfig();
 
@@ -36,5 +37,6 @@ export const api = onRequest(
         clientSecret: hlClientSecret.value(),
       }),
     },
+    projects: { repo: firestoreProjectsRepo(firestore) },
   }),
 );

@@ -70,6 +70,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       if (isProblem(body)) throw new ApiError(body)
       throw new ApiError({ status: res.status, title: `Request failed (HTTP ${res.status})` })
     }
+    // 204 No Content (e.g. DELETE) has no body; parsing it would throw.
+    if (res.status === 204) return undefined as T
     return (await res.json()) as T
   } catch (e) {
     if (e instanceof ApiError) throw e

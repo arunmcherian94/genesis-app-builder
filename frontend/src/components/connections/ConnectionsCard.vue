@@ -6,9 +6,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { connectedMessage, readCallbackResult, useConnect } from '@/composables/useConnect'
-import { useLocations } from '@/composables/useLocations'
+import type { ConnectedLocation } from '@/composables/useLocations'
 
-const { locations, loading, error, retry } = useLocations()
+// The dashboard owns the single locations listener and passes its state in.
+const props = defineProps<{
+  locations: readonly ConnectedLocation[]
+  loading: boolean
+  error: string | null
+}>()
+const emit = defineEmits<{ retry: [] }>()
 const { connect, pending, error: connectError } = useConnect()
 
 // Read once when the card appears; this also removes the params from the URL.
@@ -16,7 +22,7 @@ const result = ref(readCallbackResult(useRoute(), useRouter()))
 
 // Named only for a sub-account that is really in the list, so a crafted link shows nothing.
 const successMessage = computed(() =>
-  connectedMessage(result.value, locations.value, loading.value),
+  connectedMessage(result.value, props.locations, props.loading),
 )
 </script>
 
@@ -43,7 +49,7 @@ const successMessage = computed(() =>
       <Alert v-else-if="error" variant="destructive" role="alert">
         <AlertDescription class="flex flex-wrap items-center gap-3">
           {{ error }}
-          <Button size="sm" variant="outline" @click="retry">Try again</Button>
+          <Button size="sm" variant="outline" @click="emit('retry')">Try again</Button>
         </AlertDescription>
       </Alert>
       <div v-else-if="locations.length === 0">

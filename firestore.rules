@@ -7,7 +7,6 @@ rules_version = '2';
 // Firestore denies anything no rule allows, so only the reads listed below are
 // possible. Server-only collections (hlConnections, oauthStates) have no rule
 // and are therefore unreadable from any client.
-// Projects rules come in S4.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -15,6 +14,27 @@ service cloud.firestore {
     // The signed-in owner may get one or list them all; no client writes.
     match /users/{uid}/locations/{locationId} {
       allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // A project. The signed-in owner may get it, or list their projects, only
+    // while it isn't soft-deleted. Rules don't filter, they reject: a list
+    // query must itself filter ownerId == uid and deletedAt == null, or it is
+    // refused as a whole. No client writes.
+    match /projects/{projectId} {
+      allow read: if request.auth != null
+        && resource.data.ownerId == request.auth.uid
+        && resource.data.deletedAt == null;
+      allow write: if false;
+    }
+
+    // A project's children (files, snapshots, generations, messages). Each
+    // carries a copied ownerId, so there is no parent lookup (D20). The owner
+    // can still read children of their own soft-deleted project (accepted).
+    // No client writes.
+    match /projects/{projectId}/{collection}/{docId} {
+      allow read: if request.auth != null
+        && resource.data.ownerId == request.auth.uid;
       allow write: if false;
     }
 

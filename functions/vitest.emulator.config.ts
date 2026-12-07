@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 import { emulatorTests } from "./vitest.config.js";
 
-// Tests that run against the Firestore emulator (rules + refresh and repo transactions).
+// Tests that run against the Firestore emulator (rules + refresh and the OAuth and projects repos).
 // Started by `npm run test:rules`, which wraps vitest in
 // `firebase emulators:exec` so FIRESTORE_EMULATOR_HOST is set.
 // The emulator needs Java on PATH.

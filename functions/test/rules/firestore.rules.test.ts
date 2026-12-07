@@ -1,4 +1,4 @@
-// Firestore rules tests (S3 AC5). Run on the emulator: `npm run test:rules`.
+// Firestore rules tests (S3 AC5, S4 AC5). Run on the emulator: `npm run test:rules`.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -8,7 +8,19 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from "firebase/firestore";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
 const RULES_PATH = fileURLToPath(new URL("../../../firestore.rules", import.meta.url));
@@ -16,6 +28,23 @@ const RULES_PATH = fileURLToPath(new URL("../../../firestore.rules", import.meta
 const OWNER = "owner-uid";
 const OTHER = "other-uid";
 const LOC = "loc-1";
+const LIVE = "p-live";
+const DELETED = "p-deleted";
+const OTHERS = "p-others";
+
+// A project doc as the API writes it (D20); deletedAt is null while live.
+const project = (ownerId: string, deletedAt: Timestamp | null, createdMs: number) => ({
+  ownerId,
+  name: "Contact dashboard",
+  description: "",
+  locationId: LOC,
+  deletedAt,
+  passVersion: 1,
+  latestSnapshotId: null,
+  schemaVersion: 1,
+  createdAt: Timestamp.fromMillis(createdMs),
+  updatedAt: Timestamp.fromMillis(createdMs),
+});
 
 let env: RulesTestEnvironment;
 
@@ -47,6 +76,11 @@ beforeEach(async () => {
       refreshToken: "fake-refresh",
     });
     await setDoc(doc(db, "oauthStates/nonce-1"), { uid: OWNER, usedAt: null });
+    await setDoc(doc(db, `projects/${LIVE}`), project(OWNER, null, 1));
+    await setDoc(doc(db, `projects/${DELETED}`), project(OWNER, Timestamp.fromMillis(3), 2));
+    await setDoc(doc(db, `projects/${OTHERS}`), project(OTHER, null, 3));
+    await setDoc(doc(db, `projects/${LIVE}/files/f1`), { ownerId: OWNER, path: "src/App.vue" });
+    await setDoc(doc(db, `projects/${OTHERS}/files/f1`), { ownerId: OTHER, path: "src/App.vue" });
   });
 });
 
@@ -105,5 +139,90 @@ describe("server-only collections", () => {
 
   it("owner can't write oauthStates", async () => {
     await assertFails(setDoc(doc(ownerDb(), "oauthStates/nonce-2"), { uid: OWNER }));
+  });
+});
+
+describe("projects", () => {
+  // The dashboard query (S4 AC5); the emulator doesn't need the composite index.
+  const liveProjectsOf = (db: ReturnType<typeof ownerDb>, uid: string) =>
+    query(
+      collection(db, "projects"),
+      where("ownerId", "==", uid),
+      where("deletedAt", "==", null),
+      orderBy("createdAt", "desc"),
+    );
+
+  it("owner can get their own live project", async () => {
+    await assertSucceeds(getDoc(doc(ownerDb(), `projects/${LIVE}`)));
+  });
+
+  it("owner can list their live projects with ownerId and deletedAt == null filters", async () => {
+    const db = ownerDb();
+    await assertSucceeds(getDocs(liveProjectsOf(db, OWNER)));
+    await assertSucceeds(
+      getDocs(query(collection(db, "projects"), where("ownerId", "==", OWNER), where("deletedAt", "==", null))),
+    );
+  });
+
+  it("owner can't list with only the ownerId filter (could return deleted projects)", async () => {
+    await assertFails(getDocs(query(collection(ownerDb(), "projects"), where("ownerId", "==", OWNER))));
+  });
+
+  it("owner can't list with only the deletedAt filter (could return other users' projects)", async () => {
+    await assertFails(getDocs(query(collection(ownerDb(), "projects"), where("deletedAt", "==", null))));
+  });
+
+  it("owner can't list the whole collection", async () => {
+    await assertFails(getDocs(collection(ownerDb(), "projects")));
+  });
+
+  it("owner can't get a soft-deleted project", async () => {
+    await assertFails(getDoc(doc(ownerDb(), `projects/${DELETED}`)));
+  });
+
+  it("another user can't get or list the owner's projects", async () => {
+    const db = otherDb();
+    await assertFails(getDoc(doc(db, `projects/${LIVE}`)));
+    await assertFails(getDocs(liveProjectsOf(db, OWNER)));
+  });
+
+  it("unauthenticated clients can't get or list projects", async () => {
+    const db = anonDb();
+    await assertFails(getDoc(doc(db, `projects/${LIVE}`)));
+    await assertFails(getDocs(liveProjectsOf(db, OWNER)));
+  });
+
+  it("owner can't create, update or delete projects", async () => {
+    const db = ownerDb();
+    await assertFails(setDoc(doc(db, "projects/p-new"), project(OWNER, null, 4)));
+    await assertFails(updateDoc(doc(db, `projects/${LIVE}`), { name: "Renamed" }));
+    await assertFails(deleteDoc(doc(db, `projects/${LIVE}`)));
+  });
+
+  it("owner can get and list children of their project via the copied ownerId", async () => {
+    const db = ownerDb();
+    await assertSucceeds(getDoc(doc(db, `projects/${LIVE}/files/f1`)));
+    await assertSucceeds(getDocs(query(collection(db, `projects/${LIVE}/files`), where("ownerId", "==", OWNER))));
+  });
+
+  it("owner can't list children without the ownerId filter", async () => {
+    await assertFails(getDocs(collection(ownerDb(), `projects/${LIVE}/files`)));
+  });
+
+  it("another user can't read the owner's project children", async () => {
+    const db = otherDb();
+    await assertFails(getDoc(doc(db, `projects/${LIVE}/files/f1`)));
+    await assertFails(getDocs(query(collection(db, `projects/${LIVE}/files`), where("ownerId", "==", OWNER))));
+  });
+
+  it("owner can't read another user's project children", async () => {
+    await assertFails(getDoc(doc(ownerDb(), `projects/${OTHERS}/files/f1`)));
+  });
+
+  it("owner can't create, update or delete project children", async () => {
+    const db = ownerDb();
+    await assertFails(setDoc(doc(db, `projects/${LIVE}/files/f2`), { ownerId: OWNER, path: "src/x.ts" }));
+    await assertFails(updateDoc(doc(db, `projects/${LIVE}/files/f1`), { path: "src/y.ts" }));
+    await assertFails(deleteDoc(doc(db, `projects/${LIVE}/files/f1`)));
   });
 });

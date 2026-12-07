@@ -20,6 +20,8 @@ export interface Config {
   highLevel: HighLevelConfig;
   /** Base URL of the Genesis web app; the OAuth callback redirects here. */
   appBaseUrl: string;
+  /** Most projects GET /v1/projects returns (newest first, no cursor; S4 note c). */
+  projectsListLimit: number;
 }
 
 export interface HighLevelConfig {
@@ -79,6 +81,13 @@ export const MAX_OAUTH_STATE_TTL_SECONDS = 3600;
 /** Upper bound for HL_REQUEST_TIMEOUT_MS (60 s), well inside the function timeout. */
 export const MAX_HL_REQUEST_TIMEOUT_MS = 60_000;
 
+/**
+ * Upper bound for PROJECTS_LIST_LIMIT. Each listed project is one Firestore
+ * read and roughly 1 KB of response; past a few hundred, the list needs a
+ * cursor (deferred), not a bigger cap.
+ */
+export const MAX_PROJECTS_LIST_LIMIT = 500;
+
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
@@ -88,6 +97,7 @@ export const DEFAULTS = {
   // Express's own default (100 KiB); raise when an endpoint needs more.
   jsonBodyLimitBytes: 100 * 1024,
   appBaseUrl: "https://genesis-app-builder-989e5.web.app",
+  projectsListLimit: 100,
   highLevel: {
     // HighLevel's docs say to copy the app's "Installation URL"; this base plus
     // our own parameters is to be verified on the first live connect (S3 P3).
@@ -160,6 +170,12 @@ export function loadConfig(env: Env = process.env): Config {
       MAX_JSON_BODY_LIMIT_BYTES,
     ),
     appBaseUrl: trimSlash(nonEmpty(env.APP_BASE_URL) ?? DEFAULTS.appBaseUrl),
+    projectsListLimit: positiveInt(
+      "PROJECTS_LIST_LIMIT",
+      env.PROJECTS_LIST_LIMIT,
+      DEFAULTS.projectsListLimit,
+      MAX_PROJECTS_LIST_LIMIT,
+    ),
     highLevel: loadHighLevel(env),
   };
 }

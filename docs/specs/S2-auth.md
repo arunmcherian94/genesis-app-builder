@@ -67,7 +67,7 @@ Middleware order in `app.ts`: requestId → requestLog → CORS → JSON body �
 - Rate limits for signed-in users (S5/S6). The CI workflow (S9).
 - A docs page behind the problem `type` URIs. The URIs work as plain identifiers; RFC 9457 doesn't require them to open anything.
 - A `users/{uid}` document at sign-up: nothing reads one yet.
-- **Deferred, for the README and the interview:** Firebase App Check, which proves a request comes from our real web app and not a script, and reCAPTCHA on sign-up, which needs the paid Identity Platform upgrade.
+- **Deferred, for the README:** Firebase App Check, which proves a request comes from our real web app and not a script, and reCAPTCHA on sign-up, which needs the paid Identity Platform upgrade.
 
 ## Notes
 - Relies on D13d (redaction), D15a (spec first, express-openapi-validator, types into both folders), D15c (problem fields and kinds), D20 (browser never writes Firestore), D23 (chain tests), D31 (lint), D34 (this slice's decisions).
