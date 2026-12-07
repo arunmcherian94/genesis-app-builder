@@ -77,7 +77,7 @@ Code layout rules:
 
 ## Workflow
 - **One slice = one branch (`feat/<name>`) + one PR.** Each slice starts from a spec in `docs/specs/Sn-name.md`: goal, numbered acceptance criteria (each tied to a named test), how to verify by hand (numbered steps with expected results), out of scope, status line. Build only after the spec says **Approved**.
-- Use `/slice-build docs/specs/<spec>.md`: plan the tasks (wait for approval) → build → check → review → PR.
+- Use `/slice-build docs/specs/<spec>.md`: plan mode (read-only design plan: data model, contract and stream events, module map, config, open questions, task table; wait for approval) → build → check → review → PR.
 - **Commits:** Conventional Commits, one concern each, pushed as soon as they're made. Generated code, lockfiles and shadcn-vue CLI additions go in their own `chore(...)` commits. **Never amend or force-push** a pushed commit; fixes are new commits. PRs merge with a merge commit (never squash).
 - **Review:** `frontend-reviewer` for `frontend/`, `backend-reviewer` for `functions/`, `firestore.rules` and `openapi.yaml`, after type-check, lint and tests pass.
 - **Tests come with each slice:** Vitest unit tests where the logic is (parser, validator, path rules, pass, refresh, rate limits, retries, breaker, budgets, composables), supertest API chain tests, rules tests on the emulator. Each acceptance criterion's edge case gets a test, not just the happy path. No live HighLevel or Anthropic calls in tests (recorded responses). Browser end-to-end tests are intentionally deferred; each slice is checked by hand with its spec's verification steps, and the full Loom path with `docs/verify-loom-path.md`.

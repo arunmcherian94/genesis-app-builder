@@ -51,6 +51,8 @@ function memoryRepo() {
         locationId: input.locationId,
         passVersion: 1,
         latestSnapshotId: null,
+        manifestFunctions: null,
+        hasUnsnapshottedEdits: false,
         schemaVersion: 1,
         createdAtMs: nowMs,
         updatedAtMs: nowMs,

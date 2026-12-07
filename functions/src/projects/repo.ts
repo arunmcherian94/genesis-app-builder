@@ -3,7 +3,10 @@
 //
 // Document projects/{autoId} (D20), browser-read by its owner:
 //   ownerId, name, description, locationId, deletedAt (null until soft-deleted),
-//   passVersion, latestSnapshotId, schemaVersion, createdAt, updatedAt
+//   passVersion, latestSnapshotId, manifestFunctions, hasUnsnapshottedEdits,
+//   schemaVersion, createdAt, updatedAt
+// manifestFunctions and hasUnsnapshottedEdits came with S6 (additive, so
+// schemaVersion stays 1); a document without them reads as null / false.
 // Reads users/{uid}/locations/{locationId} (written by the OAuth flow) to
 // check the sub-account on create.
 import { Timestamp, type DocumentData, type DocumentSnapshot, type Firestore } from "firebase-admin/firestore";
@@ -22,6 +25,14 @@ export interface ProjectRecord {
   locationId: string;
   passVersion: number;
   latestSnapshotId: string | null;
+  /**
+   * The HighLevel functions the code calls, from the last generation's
+   * manifest; the preview pass allows only these. Null until a generation
+   * saved files (the pass then allows every read function).
+   */
+  manifestFunctions: string[] | null;
+  /** True when files were edited by hand since the latest snapshot (set by the file save, cleared by any snapshot). */
+  hasUnsnapshottedEdits: boolean;
   schemaVersion: number;
   /** Epoch ms. */
   createdAtMs: number;
@@ -80,6 +91,8 @@ function toRecord(id: string, data: DocumentData): ProjectRecord {
     locationId: String(data.locationId),
     passVersion: Number(data.passVersion),
     latestSnapshotId: typeof data.latestSnapshotId === "string" ? data.latestSnapshotId : null,
+    manifestFunctions: Array.isArray(data.manifestFunctions) ? data.manifestFunctions.map(String) : null,
+    hasUnsnapshottedEdits: data.hasUnsnapshottedEdits === true,
     schemaVersion: Number(data.schemaVersion),
     createdAtMs: millis(data.createdAt),
     updatedAtMs: millis(data.updatedAt),
@@ -113,6 +126,8 @@ export function firestoreProjectsRepo(db: () => Firestore): ProjectsRepo {
           deletedAt: null,
           passVersion: INITIAL_PASS_VERSION,
           latestSnapshotId: null,
+          manifestFunctions: null,
+          hasUnsnapshottedEdits: false,
           schemaVersion: PROJECT_SCHEMA_VERSION,
           createdAt: now,
           updatedAt: now,

@@ -30,4 +30,16 @@ describe("problem", () => {
       problem(req, res, "validation-failed", { detail: "d", errors: [{ path: "/x", message: "bad" }] }).errors,
     ).toEqual([{ path: "/x", message: "bad" }]);
   });
+
+  it.each([
+    ["prompt-rejected", 422],
+    ["generation-in-progress", 409],
+    ["spend-cap-reached", 503],
+    ["budget-exceeded", 422],
+    ["llm-unavailable", 503],
+  ] as const)("knows the generation kind %s with status %i", (kind, status) => {
+    const body = problem(req, res, kind, { detail: "d" });
+    expect(body).toMatchObject({ type: `${PROBLEM_TYPE_BASE}${kind}`, status });
+    expect(body.title.length).toBeGreaterThan(0);
+  });
 });

@@ -41,6 +41,11 @@ export const conversationsOperations: OperationSpec[] = [
     itemsPath: ["conversations"],
     pagination: { style: "startAfterDate", limitParam: "limit" },
     docsUrl: "https://marketplace.gohighlevel.com/docs/ghl/conversations/search-conversation",
+    // Item fields from the 200 response schema on docsUrl (fetched 7 Dec 2026).
+    responseFields: [
+      "id", "contactId", "contactName", "fullName", "email", "phone", "lastMessageBody",
+      "lastMessageType", "type", "unreadCount",
+    ],
   },
   {
     // https://marketplace.gohighlevel.com/docs/ghl/conversations/get-messages
@@ -72,5 +77,10 @@ export const conversationsOperations: OperationSpec[] = [
     itemsPath: ["messages", "messages"],
     pagination: { style: "lastMessageId" },
     docsUrl: "https://marketplace.gohighlevel.com/docs/ghl/conversations/get-messages",
+    // Item fields from the 200 response schema on docsUrl (fetched 7 Dec 2026).
+    responseFields: [
+      "id", "conversationId", "contactId", "type", "messageType", "direction", "status", "body",
+      "contentType", "dateAdded", "source", "userId", "attachments",
+    ],
   },
 ];

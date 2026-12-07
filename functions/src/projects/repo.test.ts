@@ -60,6 +60,8 @@ describe("create", () => {
       deletedAt: null,
       passVersion: 1,
       latestSnapshotId: null,
+      manifestFunctions: null,
+      hasUnsnapshottedEdits: false,
       schemaVersion: 1,
       createdAt: Timestamp.fromMillis(NOW),
       updatedAt: Timestamp.fromMillis(NOW),
@@ -94,6 +96,32 @@ describe("list", () => {
 
     expect((await repo.list(uid, 10)).map((p) => p.id)).toEqual([newest.id, middle.id, oldest.id]);
     expect((await repo.list(uid, 2)).map((p) => p.id)).toEqual([newest.id, middle.id]);
+  });
+});
+
+describe("S6 fields", () => {
+  it("a document without them reads as null / false; set values read back", async () => {
+    const legacy = db.collection("projects").doc();
+    const base = {
+      ownerId: uid,
+      name: "Old",
+      description: "",
+      locationId: "loc1",
+      deletedAt: null,
+      passVersion: 1,
+      latestSnapshotId: null,
+      schemaVersion: 1,
+      createdAt: Timestamp.fromMillis(NOW),
+      updatedAt: Timestamp.fromMillis(NOW),
+    };
+    await legacy.set(base);
+    expect(await repo.get(uid, legacy.id)).toMatchObject({ manifestFunctions: null, hasUnsnapshottedEdits: false });
+
+    await legacy.update({ manifestFunctions: ["contacts.search"], hasUnsnapshottedEdits: true });
+    expect(await repo.get(uid, legacy.id)).toMatchObject({
+      manifestFunctions: ["contacts.search"],
+      hasUnsnapshottedEdits: true,
+    });
   });
 });
 

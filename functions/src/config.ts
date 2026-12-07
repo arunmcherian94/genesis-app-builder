@@ -2,11 +2,15 @@
 // process.env with a default here; nothing else reads process.env directly.
 // Each key is documented in .env.example.
 
+import type { MemoryOption } from "firebase-functions/v2/options";
+
 export interface Config {
   /** Region for every function (setGlobalOptions). */
   region: string;
   /** Maximum run time of a single function invocation, in seconds. */
   timeoutSeconds: number;
+  /** Memory of every function (setGlobalOptions); one of MEMORY_OPTIONS. */
+  memory: MemoryOption;
   /**
    * Origins allowed to call the API from a browser. Each entry is an exact
    * origin or a pattern where `*` stands for one DNS-label fragment.
@@ -28,6 +32,86 @@ export interface Config {
   gateway: GatewayConfig;
   /** Rate limit of POST /v1/oauth/start, per user. */
   oauthStartRateLimit: RateLimitConfig;
+  /** Generation pipeline: models, budgets, timeouts, limits (S6). */
+  generation: GenerationConfig;
+}
+
+/** USD per million tokens, by kind of token. Used for the estimated cost only (D21). */
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** Memory sizes a 2nd-gen function accepts (the type firebase-functions exports). */
+export const MEMORY_OPTIONS = [
+  "128MiB",
+  "256MiB",
+  "512MiB",
+  "1GiB",
+  "2GiB",
+  "4GiB",
+  "8GiB",
+  "16GiB",
+  "32GiB",
+] as const satisfies readonly MemoryOption[];
+
+export const EFFORT_LEVELS = ["low", "medium", "high"] as const;
+export type Effort = (typeof EFFORT_LEVELS)[number];
+
+export interface GenerationConfig {
+  /** Model of the generate step (the first, streamed call). */
+  modelGenerate: string;
+  /** Model of the repair calls. */
+  modelRepair: string;
+  /** Reasoning effort sent with each call. */
+  effort: Effort;
+  /** Longest prompt the gate accepts, in characters. */
+  promptMaxChars: number;
+  /** Most repair rounds after the first generation. */
+  maxRepairs: number;
+  /** Most LLM calls in one run (the generate call included). */
+  maxLlmCalls: number;
+  /** SDK retries of a call's start on 429, 529, 5xx and connection errors (a stream that fails midway is never retried). */
+  llmStartRetries: number;
+  maxOutputTokensGenerate: number;
+  maxOutputTokensRepair: number;
+  /** Largest estimated input of one call, in tokens. */
+  maxInputTokens: number;
+  /** Most estimated USD one run may spend; checked before each call with its worst case. */
+  costCeilingUsd: number;
+  /** Whole run, in milliseconds. */
+  timeoutMs: number;
+  generateTimeoutMs: number;
+  repairTimeoutMs: number;
+  /** No token for this long aborts the call, in milliseconds. */
+  idleTimeoutMs: number;
+  /** Interval of the stream's heartbeat event, in milliseconds. */
+  heartbeatMs: number;
+  /** Interval of progress writes to the run record, in milliseconds. */
+  progressFlushMs: number;
+  /** Per user, sustained generations per hour (token bucket). */
+  rateLimitPerHour: number;
+  /** Per user, generations per UTC day. */
+  dailyLimit: number;
+  /** All users together, estimated USD per UTC day. */
+  dailySpendCapUsd: number;
+  /** How long a user's generation lock lives before it may be taken over, in seconds. */
+  lockTtlSeconds: number;
+  /** Chat messages sent to the model as history. */
+  historyMessages: number;
+  maxFiles: number;
+  maxFileBytes: number;
+  maxProjectBytes: number;
+  /**
+   * Browser-side timeout of one gateway call made by the generated app's
+   * src/lib/highlevel.ts, in milliseconds. Longer than GATEWAY_DEADLINE_MS,
+   * so the gateway answers (with a problem) before the app gives up.
+   */
+  previewRequestTimeoutMs: number;
+  /** By model ID. */
+  prices: Record<string, ModelPrice>;
 }
 
 /** Token bucket settings: sustained rate and burst size. */
@@ -126,9 +210,26 @@ export const MAX_GATEWAY_DEADLINE_MS = 30_000;
 /** Upper bound for HL_READ_RETRY_MAX_ATTEMPTS: more would blow the deadline on backoff alone. */
 export const MAX_READ_RETRY_ATTEMPTS = 5;
 
+/** Upper bound for GENERATION_PREVIEW_REQUEST_TIMEOUT_MS (60 s): a browser call should never wait longer. */
+export const MAX_PREVIEW_REQUEST_TIMEOUT_MS = 60_000;
+
+/** Upper bound for GENERATION_LLM_START_RETRIES: each retry waits, and all of it counts against the call's timeout. */
+export const MAX_LLM_START_RETRIES = 5;
+
+/** Upper bound for the whole generation run: well inside the function timeout (540 s). */
+export const MAX_GENERATION_TIMEOUT_MS = 540_000;
+
+/**
+ * Time kept free after the generation deadline for saving files, the
+ * snapshot and the final event, inside the function timeout.
+ */
+export const GENERATION_SAVE_MARGIN_MS = 30_000;
+
 export const DEFAULTS = {
   region: "asia-south1",
   timeoutSeconds: 540,
+  // Default is 256 MiB; a streaming run plus the Anthropic SDK is tighter.
+  memory: "512MiB" as MemoryOption,
   // Deliberate low cap for now (D34): bounds the cost of a flood; during one,
   // real users may see slow or failed requests.
   maxInstances: 10,
@@ -147,6 +248,40 @@ export const DEFAULTS = {
     breakerCooldownSeconds: 30,
   },
   oauthStartRateLimit: { perMinute: 10, burst: 5 },
+  generation: {
+    modelGenerate: "claude-sonnet-5-5",
+    modelRepair: "claude-sonnet-5-5",
+    effort: "high",
+    promptMaxChars: 4000,
+    maxRepairs: 2,
+    maxLlmCalls: 3,
+    llmStartRetries: 2,
+    maxOutputTokensGenerate: 16_000,
+    maxOutputTokensRepair: 8000,
+    maxInputTokens: 50_000,
+    costCeilingUsd: 0.75,
+    timeoutMs: 360_000,
+    generateTimeoutMs: 240_000,
+    repairTimeoutMs: 120_000,
+    idleTimeoutMs: 30_000,
+    heartbeatMs: 15_000,
+    progressFlushMs: 2000,
+    rateLimitPerHour: 6,
+    dailyLimit: 20,
+    dailySpendCapUsd: 5,
+    lockTtlSeconds: 600,
+    historyMessages: 6,
+    maxFiles: 12,
+    maxFileBytes: 40_000,
+    maxProjectBytes: 150_000,
+    // The gateway deadline cap (30 s) plus a 5 s margin.
+    previewRequestTimeoutMs: 35_000,
+    // Estimated cost (D21): USD per million tokens. Edit when prices change.
+    prices: {
+      "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+      "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+    },
+  },
   highLevel: {
     // HighLevel's docs say to copy the app's "Installation URL"; this base plus
     // our own parameters is to be verified on the first live connect (S3 P3).
@@ -195,7 +330,7 @@ type Env = Record<string, string | undefined>;
 
 /** Builds the config from an environment (process.env by default). */
 export function loadConfig(env: Env = process.env): Config {
-  return {
+  return checkCrossGroup({
     region: nonEmpty(env.FUNCTIONS_REGION) ?? DEFAULTS.region,
     timeoutSeconds: positiveInt(
       "FUNCTION_TIMEOUT_SECONDS",
@@ -203,6 +338,7 @@ export function loadConfig(env: Env = process.env): Config {
       DEFAULTS.timeoutSeconds,
       MAX_FUNCTION_TIMEOUT_SECONDS,
     ),
+    memory: memoryOption(env.FUNCTION_MEMORY, DEFAULTS.memory),
     corsAllowedOrigins: originList(env.CORS_ALLOWED_ORIGINS) ?? [
       ...DEFAULTS.corsAllowedOrigins,
     ],
@@ -244,8 +380,165 @@ export function loadConfig(env: Env = process.env): Config {
         DEFAULTS.oauthStartRateLimit.burst,
       ),
     },
+    generation: loadGeneration(env),
     highLevel: loadHighLevel(env),
+  });
+}
+
+/**
+ * Checks between groups. The generated app's own timeout must outlast the
+ * gateway's deadline: otherwise the app gives up while the gateway is still
+ * retrying, and the user sees a timeout instead of the gateway's problem.
+ */
+function checkCrossGroup(config: Config): Config {
+  if (config.generation.previewRequestTimeoutMs <= config.gateway.deadlineMs) {
+    throw new Error(
+      `GENERATION_PREVIEW_REQUEST_TIMEOUT_MS (${config.generation.previewRequestTimeoutMs}) must be longer than ` +
+        `GATEWAY_DEADLINE_MS (${config.gateway.deadlineMs})`,
+    );
+  }
+  // The run, plus the save after it, must end before the platform kills the function.
+  const functionMs = config.timeoutSeconds * 1000;
+  if (config.generation.timeoutMs + GENERATION_SAVE_MARGIN_MS >= functionMs) {
+    throw new Error(
+      `GENERATION_TIMEOUT_MS (${config.generation.timeoutMs}) plus the save margin (${GENERATION_SAVE_MARGIN_MS}) ` +
+        `must be shorter than FUNCTION_TIMEOUT_SECONDS (${config.timeoutSeconds} s)`,
+    );
+  }
+  // A lock that expires while the function can still be running lets a second run start.
+  if (config.generation.lockTtlSeconds < config.timeoutSeconds) {
+    throw new Error(
+      `GENERATION_LOCK_TTL_SECONDS (${config.generation.lockTtlSeconds}) must not be shorter than ` +
+        `FUNCTION_TIMEOUT_SECONDS (${config.timeoutSeconds})`,
+    );
+  }
+  return config;
+}
+
+function loadGeneration(env: Env): GenerationConfig {
+  const d = DEFAULTS.generation;
+  const config: GenerationConfig = {
+    modelGenerate: nonEmpty(env.GENERATION_MODEL_GENERATE) ?? d.modelGenerate,
+    modelRepair: nonEmpty(env.GENERATION_MODEL_REPAIR) ?? d.modelRepair,
+    effort: effort(env.GENERATION_EFFORT, d.effort),
+    promptMaxChars: positiveInt("GENERATION_PROMPT_MAX_CHARS", env.GENERATION_PROMPT_MAX_CHARS, d.promptMaxChars),
+    maxRepairs: nonNegativeInt("GENERATION_MAX_REPAIRS", env.GENERATION_MAX_REPAIRS, d.maxRepairs),
+    maxLlmCalls: positiveInt("GENERATION_MAX_LLM_CALLS", env.GENERATION_MAX_LLM_CALLS, d.maxLlmCalls),
+    llmStartRetries: nonNegativeInt(
+      "GENERATION_LLM_START_RETRIES",
+      env.GENERATION_LLM_START_RETRIES,
+      d.llmStartRetries,
+      MAX_LLM_START_RETRIES,
+    ),
+    maxOutputTokensGenerate: positiveInt(
+      "GENERATION_MAX_OUTPUT_TOKENS_GENERATE",
+      env.GENERATION_MAX_OUTPUT_TOKENS_GENERATE,
+      d.maxOutputTokensGenerate,
+    ),
+    maxOutputTokensRepair: positiveInt(
+      "GENERATION_MAX_OUTPUT_TOKENS_REPAIR",
+      env.GENERATION_MAX_OUTPUT_TOKENS_REPAIR,
+      d.maxOutputTokensRepair,
+    ),
+    maxInputTokens: positiveInt("GENERATION_MAX_INPUT_TOKENS", env.GENERATION_MAX_INPUT_TOKENS, d.maxInputTokens),
+    costCeilingUsd: positiveNumber(
+      "GENERATION_COST_CEILING_USD",
+      env.GENERATION_COST_CEILING_USD,
+      d.costCeilingUsd,
+    ),
+    timeoutMs: positiveInt(
+      "GENERATION_TIMEOUT_MS",
+      env.GENERATION_TIMEOUT_MS,
+      d.timeoutMs,
+      MAX_GENERATION_TIMEOUT_MS,
+    ),
+    generateTimeoutMs: positiveInt(
+      "GENERATION_GENERATE_TIMEOUT_MS",
+      env.GENERATION_GENERATE_TIMEOUT_MS,
+      d.generateTimeoutMs,
+      MAX_GENERATION_TIMEOUT_MS,
+    ),
+    repairTimeoutMs: positiveInt(
+      "GENERATION_REPAIR_TIMEOUT_MS",
+      env.GENERATION_REPAIR_TIMEOUT_MS,
+      d.repairTimeoutMs,
+      MAX_GENERATION_TIMEOUT_MS,
+    ),
+    idleTimeoutMs: positiveInt(
+      "GENERATION_IDLE_TIMEOUT_MS",
+      env.GENERATION_IDLE_TIMEOUT_MS,
+      d.idleTimeoutMs,
+      MAX_GENERATION_TIMEOUT_MS,
+    ),
+    heartbeatMs: positiveInt("GENERATION_HEARTBEAT_MS", env.GENERATION_HEARTBEAT_MS, d.heartbeatMs),
+    progressFlushMs: positiveInt(
+      "GENERATION_PROGRESS_FLUSH_MS",
+      env.GENERATION_PROGRESS_FLUSH_MS,
+      d.progressFlushMs,
+    ),
+    rateLimitPerHour: positiveInt(
+      "GENERATION_RATE_LIMIT_PER_HOUR",
+      env.GENERATION_RATE_LIMIT_PER_HOUR,
+      d.rateLimitPerHour,
+    ),
+    dailyLimit: positiveInt("GENERATION_DAILY_LIMIT", env.GENERATION_DAILY_LIMIT, d.dailyLimit),
+    dailySpendCapUsd: positiveNumber(
+      "GENERATION_DAILY_SPEND_CAP_USD",
+      env.GENERATION_DAILY_SPEND_CAP_USD,
+      d.dailySpendCapUsd,
+    ),
+    lockTtlSeconds: positiveInt("GENERATION_LOCK_TTL_SECONDS", env.GENERATION_LOCK_TTL_SECONDS, d.lockTtlSeconds),
+    historyMessages: positiveInt(
+      "GENERATION_HISTORY_MESSAGES",
+      env.GENERATION_HISTORY_MESSAGES,
+      d.historyMessages,
+    ),
+    maxFiles: positiveInt("GENERATION_MAX_FILES", env.GENERATION_MAX_FILES, d.maxFiles),
+    maxFileBytes: positiveInt("GENERATION_MAX_FILE_BYTES", env.GENERATION_MAX_FILE_BYTES, d.maxFileBytes),
+    maxProjectBytes: positiveInt(
+      "GENERATION_MAX_PROJECT_BYTES",
+      env.GENERATION_MAX_PROJECT_BYTES,
+      d.maxProjectBytes,
+    ),
+    previewRequestTimeoutMs: positiveInt(
+      "GENERATION_PREVIEW_REQUEST_TIMEOUT_MS",
+      env.GENERATION_PREVIEW_REQUEST_TIMEOUT_MS,
+      d.previewRequestTimeoutMs,
+      MAX_PREVIEW_REQUEST_TIMEOUT_MS,
+    ),
+    prices: Object.fromEntries(Object.entries(d.prices).map(([model, price]) => [model, { ...price }])),
   };
+  // A run that can never finish its own first call is a config mistake: fail at load.
+  if (config.generateTimeoutMs > config.timeoutMs) {
+    throw new Error(
+      `GENERATION_GENERATE_TIMEOUT_MS (${config.generateTimeoutMs}) must not exceed GENERATION_TIMEOUT_MS (${config.timeoutMs})`,
+    );
+  }
+  // Without a price the cost of a call cannot be bounded, so refuse to start.
+  for (const model of [config.modelGenerate, config.modelRepair]) {
+    if (!(model in config.prices)) {
+      throw new Error(`No price in the price table for model "${model}" (add it in config.ts DEFAULTS.generation.prices)`);
+    }
+  }
+  return config;
+}
+
+function memoryOption(value: string | undefined, fallback: MemoryOption): MemoryOption {
+  const raw = nonEmpty(value);
+  if (raw === undefined) return fallback;
+  if (!(MEMORY_OPTIONS as readonly string[]).includes(raw)) {
+    throw new Error(`FUNCTION_MEMORY must be one of ${MEMORY_OPTIONS.join(", ")}`);
+  }
+  return raw as MemoryOption;
+}
+
+function effort(value: string | undefined, fallback: Effort): Effort {
+  const raw = nonEmpty(value);
+  if (raw === undefined) return fallback;
+  if (!(EFFORT_LEVELS as readonly string[]).includes(raw)) {
+    throw new Error(`GENERATION_EFFORT must be one of ${EFFORT_LEVELS.join(", ")}`);
+  }
+  return raw as Effort;
 }
 
 function loadGateway(env: Env): GatewayConfig {
@@ -378,6 +671,25 @@ function positiveInt(
   }
   if (max !== undefined && Number(raw) > max) {
     throw new Error(`${name} must be at most ${max}`);
+  }
+  return Number(raw);
+}
+
+/** Parses an integer of zero or more, optionally capped at `max`; a set but invalid value fails at startup. */
+function nonNegativeInt(name: string, value: string | undefined, fallback: number, max?: number): number {
+  const raw = nonEmpty(value);
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/.test(raw)) throw new Error(`${name} must be a non-negative integer`);
+  if (max !== undefined && Number(raw) > max) throw new Error(`${name} must be at most ${max}`);
+  return Number(raw);
+}
+
+/** Parses a positive decimal number (for USD amounts); a set but invalid value fails at startup. */
+function positiveNumber(name: string, value: string | undefined, fallback: number): number {
+  const raw = nonEmpty(value);
+  if (raw === undefined) return fallback;
+  if (!/^\d+(\.\d+)?$/.test(raw) || Number(raw) <= 0) {
+    throw new Error(`${name} must be a positive number`);
   }
   return Number(raw);
 }

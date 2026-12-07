@@ -13,6 +13,7 @@ describe("loadConfig", () => {
     expect(loadConfig({})).toEqual({
       region: "asia-south1",
       timeoutSeconds: 540,
+      memory: "512MiB",
       corsAllowedOrigins: [...DEFAULTS.corsAllowedOrigins],
       maxInstances: 10,
       jsonBodyLimitBytes: 102400,
@@ -21,6 +22,7 @@ describe("loadConfig", () => {
       previewPassTtlSeconds: 3600,
       gateway: DEFAULTS.gateway,
       oauthStartRateLimit: DEFAULTS.oauthStartRateLimit,
+      generation: DEFAULTS.generation,
       highLevel: { ...DEFAULTS.highLevel, scopes: [...DEFAULTS.highLevel.scopes] },
     });
   });
@@ -29,6 +31,9 @@ describe("loadConfig", () => {
     const config = loadConfig({
       FUNCTIONS_REGION: "europe-west1",
       FUNCTION_TIMEOUT_SECONDS: "60",
+      GENERATION_TIMEOUT_MS: "20000",
+      GENERATION_GENERATE_TIMEOUT_MS: "10000",
+      GENERATION_LOCK_TTL_SECONDS: "60",
       CORS_ALLOWED_ORIGINS: " https://a.example , ,https://*-b.example ",
     });
     expect(config).toMatchObject({
@@ -86,6 +91,12 @@ describe("loadConfig", () => {
     ).not.toThrow();
   });
 
+  it("defaults memory to 512MiB and rejects unknown sizes", () => {
+    expect(loadConfig({}).memory).toBe("512MiB");
+    expect(loadConfig({ FUNCTION_MEMORY: "1GiB" }).memory).toBe("1GiB");
+    expect(() => loadConfig({ FUNCTION_MEMORY: "500MiB" })).toThrow("FUNCTION_MEMORY must be one of");
+  });
+
   it("treats blank values as unset", () => {
     const config = loadConfig({
       FUNCTIONS_REGION: " ",
@@ -97,6 +108,21 @@ describe("loadConfig", () => {
     expect(config).toEqual(loadConfig({}));
   });
 
+  it("requires the generation run plus the save margin to fit in the function timeout", () => {
+    expect(() => loadConfig({ FUNCTION_TIMEOUT_SECONDS: "300" })).toThrow("GENERATION_TIMEOUT_MS");
+    expect(() =>
+      loadConfig({ FUNCTION_TIMEOUT_SECONDS: "390", GENERATION_LOCK_TTL_SECONDS: "600" }),
+    ).toThrow("GENERATION_TIMEOUT_MS");
+    expect(() =>
+      loadConfig({ FUNCTION_TIMEOUT_SECONDS: "391", GENERATION_LOCK_TTL_SECONDS: "600" }),
+    ).not.toThrow();
+  });
+
+  it("requires the generation lock to outlive the function timeout", () => {
+    expect(() => loadConfig({ GENERATION_LOCK_TTL_SECONDS: "539" })).toThrow("GENERATION_LOCK_TTL_SECONDS");
+    expect(() => loadConfig({ GENERATION_LOCK_TTL_SECONDS: "540" })).not.toThrow();
+  });
+
   it("rejects an invalid timeout", () => {
     for (const value of ["0", "-5", "1.5", "abc"]) {
       expect(() => loadConfig({ FUNCTION_TIMEOUT_SECONDS: value })).toThrow(
@@ -106,8 +132,12 @@ describe("loadConfig", () => {
   });
 
   it("accepts a timeout at the 3600 s platform maximum", () => {
-    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "3600" }).timeoutSeconds).toBe(3600);
-    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "1" }).timeoutSeconds).toBe(1);
+    expect(loadConfig({ FUNCTION_TIMEOUT_SECONDS: "3600", GENERATION_LOCK_TTL_SECONDS: "3600" }).timeoutSeconds).toBe(3600);
+    const small = {
+      GENERATION_TIMEOUT_MS: "1",
+      GENERATION_GENERATE_TIMEOUT_MS: "1",
+    };
+    expect(loadConfig({ ...small, FUNCTION_TIMEOUT_SECONDS: "31" }).timeoutSeconds).toBe(31);
   });
 
   it("rejects a timeout above the 3600 s platform maximum", () => {
@@ -193,5 +223,64 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ HL_READ_RETRY_MAX_ATTEMPTS: "6" })).toThrow(/at most 5/);
     expect(() => loadConfig({ GATEWAY_RATE_LIMIT_BURST: "0" })).toThrow(/positive integer/);
     expect(() => loadConfig({ HL_READ_RETRY_MAX_DELAY_MS: "30001" })).toThrow(/at most 30000/);
+  });
+});
+
+describe("loadConfig generation group", () => {
+  it("has the documented defaults", () => {
+    const g = loadConfig({}).generation;
+    expect(g).toMatchObject({
+      modelGenerate: "claude-sonnet-5-5",
+      effort: "high",
+      promptMaxChars: 4000,
+      maxRepairs: 2,
+      maxLlmCalls: 3,
+      costCeilingUsd: 0.75,
+      timeoutMs: 360_000,
+      dailySpendCapUsd: 5,
+      lockTtlSeconds: 600,
+      maxProjectBytes: 150_000,
+      previewRequestTimeoutMs: 35_000,
+      llmStartRetries: 2,
+    });
+    expect(g.prices["claude-haiku-5-5"]).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
+  });
+
+  it("reads overrides, including decimals and zero repairs", () => {
+    const g = loadConfig({
+      GENERATION_MODEL_GENERATE: "claude-haiku-5-5",
+      GENERATION_MODEL_REPAIR: "claude-haiku-5-5",
+      GENERATION_COST_CEILING_USD: "0.05",
+      GENERATION_MAX_REPAIRS: "0",
+      GENERATION_EFFORT: "low",
+    }).generation;
+    expect(g).toMatchObject({
+      modelGenerate: "claude-haiku-5-5",
+      modelRepair: "claude-haiku-5-5",
+      costCeilingUsd: 0.05,
+      maxRepairs: 0,
+      effort: "low",
+    });
+  });
+
+  it("rejects bad values", () => {
+    expect(() => loadConfig({ GENERATION_COST_CEILING_USD: "-1" })).toThrow(/GENERATION_COST_CEILING_USD/);
+    expect(() => loadConfig({ GENERATION_EFFORT: "max" })).toThrow(/GENERATION_EFFORT/);
+    expect(() => loadConfig({ GENERATION_MODEL_GENERATE: "unpriced-model" })).toThrow(/price/);
+    expect(() => loadConfig({ GENERATION_GENERATE_TIMEOUT_MS: "400000" })).toThrow(/must not exceed/);
+    expect(() => loadConfig({ GENERATION_TIMEOUT_MS: "999999999" })).toThrow(/at most/);
+    expect(() => loadConfig({ GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "60001" })).toThrow(/at most 60000/);
+    expect(() => loadConfig({ GENERATION_LLM_START_RETRIES: "6" })).toThrow(/GENERATION_LLM_START_RETRIES must be at most 5/);
+    expect(loadConfig({ GENERATION_LLM_START_RETRIES: "0" }).generation.llmStartRetries).toBe(0);
+  });
+
+  it("preview request timeout must outlast the gateway deadline", () => {
+    expect(loadConfig({ GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "12000" }).generation.previewRequestTimeoutMs).toBe(12_000);
+    expect(() => loadConfig({ GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "10000" })).toThrow(
+      /GENERATION_PREVIEW_REQUEST_TIMEOUT_MS \(10000\) must be longer than GATEWAY_DEADLINE_MS \(10000\)/,
+    );
+    expect(() =>
+      loadConfig({ GATEWAY_DEADLINE_MS: "30000", GENERATION_PREVIEW_REQUEST_TIMEOUT_MS: "30000" }),
+    ).toThrow(/must be longer than GATEWAY_DEADLINE_MS/);
   });
 });

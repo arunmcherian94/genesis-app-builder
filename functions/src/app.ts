@@ -10,6 +10,8 @@ import { CircuitBreaker } from "./highlevel/breaker.js";
 import { gatewayRoutes } from "./gateway/routes.js";
 import type { GatewayDeps } from "./gateway/service.js";
 import type { components } from "./generated/api.js";
+import { generationRoutes } from "./generation/routes.js";
+import type { GenerationDeps } from "./generation/service.js";
 import { log, type Logger } from "./lib/logger.js";
 import { meRoutes } from "./me/routes.js";
 import type { VerifyIdToken } from "./middleware/auth.js";
@@ -83,6 +85,12 @@ export interface AppDeps {
    * is refused (401).
    */
   gateway?: GatewayDeps;
+  /**
+   * Generation (S6): run repo, model client, rate limiter, HighLevel access
+   * for the calendar names. Optional like `gateway`; when absent, the
+   * generations route is not mounted (404).
+   */
+  generation?: GenerationDeps;
 }
 
 /** The real API routes; each must be declared in openapi.yaml. */
@@ -102,15 +110,20 @@ export function mountApiRoutes(router: Router, config: Config, deps: AppDeps, lo
   if (deps.projects !== undefined) {
     router.use(projectsRoutes({ deps: deps.projects, listLimit: config.projectsListLimit, logger }));
   }
+  // One breaker per app, i.e. per function instance (S5 spec note b),
+  // shared by the gateway and generation's calendar-names lookup.
+  const breaker =
+    deps.gateway?.breaker ??
+    deps.generation?.breaker ??
+    new CircuitBreaker({
+      failureThreshold: config.gateway.breakerFailureThreshold,
+      cooldownSeconds: config.gateway.breakerCooldownSeconds,
+    });
   if (deps.gateway !== undefined) {
-    // One breaker per app, i.e. per function instance (spec note b).
-    const breaker =
-      deps.gateway.breaker ??
-      new CircuitBreaker({
-        failureThreshold: config.gateway.breakerFailureThreshold,
-        cooldownSeconds: config.gateway.breakerCooldownSeconds,
-      });
     router.use(gatewayRoutes({ deps: deps.gateway, breaker, config, logger }));
+  }
+  if (deps.generation !== undefined) {
+    router.use(generationRoutes({ deps: deps.generation, breaker, config, logger }));
   }
 }
 

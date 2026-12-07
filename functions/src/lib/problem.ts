@@ -31,6 +31,11 @@ const KINDS = {
   "hl-not-connected": { status: 409, title: "Sub-account not connected" },
   "hl-reconnect-required": { status: 409, title: "Sub-account needs reconnecting" },
   "hl-upstream-error": { status: 502, title: "HighLevel error" },
+  "prompt-rejected": { status: 422, title: "Prompt rejected" },
+  "generation-in-progress": { status: 409, title: "Generation already running" },
+  "spend-cap-reached": { status: 503, title: "Daily spend cap reached" },
+  "budget-exceeded": { status: 422, title: "Generation budget exceeded" },
+  "llm-unavailable": { status: 503, title: "Model unavailable" },
   internal: { status: 500, title: "Internal server error" },
 } as const;
 

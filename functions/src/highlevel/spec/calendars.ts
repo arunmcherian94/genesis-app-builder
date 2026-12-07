@@ -27,6 +27,11 @@ export const calendarsOperations: OperationSpec[] = [
     itemsPath: ["calendars"],
     pagination: { style: "none" },
     docsUrl: "https://marketplace.gohighlevel.com/docs/ghl/calendars/get-calendars",
+    // Item fields from the 200 response schema on docsUrl (fetched 7 Dec 2026).
+    responseFields: [
+      "id", "name", "description", "isActive", "calendarType", "eventType", "groupId",
+      "slotDuration", "slotDurationUnit", "eventColor",
+    ],
   },
   {
     // https://marketplace.gohighlevel.com/docs/ghl/calendars/get-calendar-events
@@ -74,5 +79,10 @@ export const calendarsOperations: OperationSpec[] = [
     itemsPath: ["events"],
     pagination: { style: "none" },
     docsUrl: "https://marketplace.gohighlevel.com/docs/ghl/calendars/get-calendar-events",
+    // Item fields from the 200 response schema on docsUrl (fetched 7 Dec 2026).
+    responseFields: [
+      "id", "title", "startTime", "endTime", "calendarId", "contactId", "groupId",
+      "appointmentStatus", "assignedUserId", "address", "notes", "dateAdded",
+    ],
   },
 ];
