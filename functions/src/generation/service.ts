@@ -449,7 +449,9 @@ export async function runGeneration(
   };
 
   // ----- stream events from the parser -----
-  const onParserEvent = (event: ParserEvent, round: number): void => {
+  const onParserEvent = (event: ParserEvent, round: number, allowedPaths?: ReadonlySet<string>): void => {
+    // A repair may only rewrite the failing files; other paths are ignored (and flagged) later, so not streamed.
+    if (allowedPaths !== undefined && "path" in event && !allowedPaths.has(event.path)) return;
     switch (event.type) {
       case "plan":
         if (round !== 0) return;
@@ -480,7 +482,13 @@ export async function runGeneration(
   };
 
   // ----- one model call -----
-  const callModel = async (step: "generate" | "repair", round: number, built: BuiltPrompt, timeoutMs: number): Promise<ModelCall> => {
+  const callModel = async (
+    step: "generate" | "repair",
+    round: number,
+    built: BuiltPrompt,
+    timeoutMs: number,
+    allowedPaths?: ReadonlySet<string>,
+  ): Promise<ModelCall> => {
     const model = step === "generate" ? cfg.modelGenerate : cfg.modelRepair;
     const maxTokens = step === "generate" ? cfg.maxOutputTokensGenerate : cfg.maxOutputTokensRepair;
     const parser = createParser();
@@ -489,7 +497,7 @@ export async function runGeneration(
         progress.firstTokenAtMs = now();
         dirty = true;
       }
-      for (const event of parser.push(text)) onParserEvent(event, round);
+      for (const event of parser.push(text)) onParserEvent(event, round, allowedPaths);
       flush(false);
     };
     let result: LlmResult | null = null;
@@ -507,7 +515,7 @@ export async function runGeneration(
       error = err;
     }
     const parsed = parser.end();
-    for (const event of parsed.events) onParserEvent(event, round);
+    for (const event of parsed.events) onParserEvent(event, round, allowedPaths);
     // A repair is asked for no plan; its "no-plan" is expected, not a flag.
     flags.push(...parsed.flags.filter((f) => step === "generate" || f !== "no-plan").map((f) => (step === "repair" ? `repair:${f}` : f)));
 
@@ -711,8 +719,8 @@ export async function runGeneration(
       }
       round += 1;
       enterStage("repairing", round);
-      const repaired = await callModel("repair", round, repairPrompt, timeoutMs);
       const allowed = new Set(paths);
+      const repaired = await callModel("repair", round, repairPrompt, timeoutMs, allowed);
       for (const file of repaired.parsed.files) {
         if (allowed.has(file.path)) changes.set(file.path, file.content);
         else flags.push(`repair-extra-path:${file.path}`);

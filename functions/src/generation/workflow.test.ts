@@ -451,6 +451,10 @@ describe("runGeneration: repair (AC7)", () => {
     expect(r.status).toBe("completed");
     expect(r.repo.saved[0]?.files.find((f) => f.path === "src/main.ts")?.content).toBe(MAIN);
     expect(r.repo.finished[0]?.flags).toContain("repair-extra-path:src/main.ts");
+    // Not streamed either: only the failing file shows up in the repair round.
+    const repairStarts = r.events.flatMap((e) => (e.event === "file_start" && e.data.round > 0 ? [e.data.path] : []));
+    expect(repairStarts).toEqual(["src/components/Unused.vue"]);
+    expect(r.events.some((e) => e.event === "token" && e.data.path === "src/main.ts" && e.data.text.includes("broken"))).toBe(false);
   });
 
   it("a file failing for its path is never sent to repair and is not applied", async () => {
