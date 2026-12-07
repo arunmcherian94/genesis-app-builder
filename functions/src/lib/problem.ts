@@ -23,9 +23,14 @@ export const GENERIC_PROBLEM_TYPE = "about:blank";
 const KINDS = {
   "bad-request": { status: 400, title: "Bad request" },
   unauthenticated: { status: 401, title: "Unauthenticated" },
+  forbidden: { status: 403, title: "Forbidden" },
   "not-found": { status: 404, title: "Not found" },
   "method-not-allowed": { status: 405, title: "Method not allowed" },
   "validation-failed": { status: 422, title: "Validation failed" },
+  "rate-limited": { status: 429, title: "Too many requests" },
+  "hl-not-connected": { status: 409, title: "Sub-account not connected" },
+  "hl-reconnect-required": { status: 409, title: "Sub-account needs reconnecting" },
+  "hl-upstream-error": { status: 502, title: "HighLevel error" },
   internal: { status: 500, title: "Internal server error" },
 } as const;
 
@@ -34,6 +39,8 @@ export type ProblemKind = keyof typeof KINDS;
 export interface ProblemInput {
   detail: string;
   errors?: FieldError[];
+  /** Overrides the kind's status (for example 503 for `hl-upstream-error` when the breaker is open). */
+  status?: number;
 }
 
 /** The request path without the query string (which may hold personal data). */
@@ -50,7 +57,8 @@ function requestIdOf(res: Response): string {
 
 /** A problem of one of our kinds. */
 export function problem(req: Request, res: Response, kind: ProblemKind, input: ProblemInput): Problem {
-  const { status, title } = KINDS[kind];
+  const { title } = KINDS[kind];
+  const status = input.status ?? KINDS[kind].status;
   return {
     type: `${PROBLEM_TYPE_BASE}${kind}`,
     title,
