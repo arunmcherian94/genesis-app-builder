@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { EllipsisIcon } from '@lucide/vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,14 +11,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useLocations } from '@/composables/useLocations'
+import type { ConnectedLocation } from '@/composables/useLocations'
 import { useProjects, type ProjectItem } from '@/composables/useProjects'
+import { projectBadge } from './projectBadge'
 import DeleteProjectDialog from './DeleteProjectDialog.vue'
 import NewProjectDialog from './NewProjectDialog.vue'
 import RenameProjectDialog from './RenameProjectDialog.vue'
 
 const { projects, loading, error, retry } = useProjects()
-const { locations } = useLocations()
+const props = defineProps<{
+  locations: readonly ConnectedLocation[]
+  locationsLoading: boolean
+  locationsError: string | null
+}>()
 
 // Each dialog has its own open flag; rename/delete also remember which project they act on.
 const newOpen = ref(false)
@@ -25,16 +31,15 @@ const renameOpen = ref(false)
 const deleteOpen = ref(false)
 const target = ref<ProjectItem | null>(null)
 
-const locationById = computed(() => new Map(locations.value.map((l) => [l.locationId, l])))
-
-function badge(locationId: string): { label: string; variant: 'secondary' | 'destructive' } {
-  const l = locationById.value.get(locationId)
-  if (!l) return { label: 'Unknown sub-account', variant: 'secondary' }
-  const name = l.locationName ?? l.locationId
-  return l.status === 'connected'
-    ? { label: name, variant: 'secondary' }
-    : { label: `${name}: needs reconnect`, variant: 'destructive' }
-}
+const badges = computed(
+  () =>
+    new Map(
+      projects.value.map((p) => [
+        p.id,
+        projectBadge(p.locationId, props.locations, props.locationsLoading),
+      ]),
+    ),
+)
 
 function startRename(p: ProjectItem) {
   target.value = p
@@ -70,16 +75,24 @@ function startDelete(p: ProjectItem) {
       <ul v-else class="flex flex-col gap-3" aria-label="Projects">
         <li v-for="p in projects" :key="p.id" class="flex items-center justify-between gap-3">
           <div class="min-w-0">
-            <p class="truncate font-medium">{{ p.name }}</p>
-            <p v-if="p.description" class="text-muted-foreground truncate text-sm">
+            <p class="truncate font-medium" :title="p.name">{{ p.name }}</p>
+            <p
+              v-if="p.description"
+              class="text-muted-foreground truncate text-sm"
+              :title="p.description"
+            >
               {{ p.description }}
             </p>
           </div>
           <div class="flex shrink-0 items-center gap-2">
-            <Badge :variant="badge(p.locationId).variant">{{ badge(p.locationId).label }}</Badge>
+            <Badge v-if="badges.get(p.id)" :variant="badges.get(p.id)?.variant">
+              {{ badges.get(p.id)?.label }}
+            </Badge>
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="sm" :aria-label="`Actions for ${p.name}`">...</Button>
+                <Button variant="ghost" size="icon-sm" :aria-label="`Actions for ${p.name}`">
+                  <EllipsisIcon aria-hidden="true" />
+                </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem @select="startRename(p)">Rename</DropdownMenuItem>
@@ -94,7 +107,12 @@ function startDelete(p: ProjectItem) {
     </CardContent>
   </Card>
 
-  <NewProjectDialog v-model:open="newOpen" :locations="locations" />
+  <NewProjectDialog
+    v-model:open="newOpen"
+    :locations="props.locations"
+    :loading="props.locationsLoading"
+    :error="props.locationsError"
+  />
   <RenameProjectDialog v-model:open="renameOpen" :project="target" />
   <DeleteProjectDialog v-model:open="deleteOpen" :project="target" />
 </template>

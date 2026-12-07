@@ -6,9 +6,17 @@ import ConnectionsCard from '@/components/connections/ConnectionsCard.vue'
 import ProjectsCard from '@/components/projects/ProjectsCard.vue'
 import { friendlyAuthError, useAuth } from '@/composables/useAuth'
 import { useAuthRedirect } from '@/composables/useAuthRedirect'
+import { useLocations } from '@/composables/useLocations'
 import { useMe } from '@/composables/useMe'
 
 const { user, signOut } = useAuth()
+// One Firestore listener on the sub-accounts, shared by both cards.
+const {
+  locations,
+  loading: locationsLoading,
+  error: locationsError,
+  retry: retryLocations,
+} = useLocations()
 const { data: me, loading, error, load } = useMe()
 
 // Leaving the dashboard is handled by this watcher: it fires on our own sign-out too.
@@ -65,9 +73,18 @@ async function onSignOut() {
         </Alert>
       </div>
 
-      <ConnectionsCard />
+      <ConnectionsCard
+        :locations="locations"
+        :loading="locationsLoading"
+        :error="locationsError"
+        @retry="retryLocations"
+      />
 
-      <ProjectsCard />
+      <ProjectsCard
+        :locations="locations"
+        :locations-loading="locationsLoading"
+        :locations-error="locationsError"
+      />
     </main>
   </div>
 </template>
