@@ -31,6 +31,14 @@ describe("scanHighLevelUsage", () => {
     expect(usage.unknownImports).toEqual([]);
   });
 
+  it("counts references that are passed around, not only direct calls", () => {
+    const usage = scanHighLevelUsage({
+      "src/a.ts":
+        'import { contacts } from "./lib/highlevel";\nloadMore(contacts.search);\nfetchOne().then(contacts.get);',
+    });
+    expect(usage.calls.map((c) => c.name)).toEqual(["contacts.search", "contacts.get"]);
+  });
+
   it("ignores same-named locals that aren't imported from the module", () => {
     const usage = scanHighLevelUsage({ "src/a.ts": "const contacts = [];\ncontacts.search(1);\ncontacts.push(2);" });
     expect(usage.calls).toEqual([]);

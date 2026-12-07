@@ -100,19 +100,22 @@ function bindingsOf(path: string, content: string, unknown: HighLevelUsage["unkn
   return { resources, namespaces };
 }
 
-/** Scans the project's .ts and .vue files (the module itself excluded) for HighLevel calls. */
+/**
+ * Scans the project's .ts and .vue files (the module itself excluded) for HighLevel uses:
+ * any member access on an imported resource, called or passed by reference.
+ */
 export function scanHighLevelUsage(files: FileMap): HighLevelUsage {
   const usage: HighLevelUsage = { calls: [], unknownImports: [] };
   for (const [path, content] of fileEntries(files)) {
     if (path === HIGHLEVEL_MODULE_PATH || !(path.endsWith(".ts") || path.endsWith(".vue"))) continue;
     const { resources, namespaces } = bindingsOf(path, content, usage.unknownImports);
     for (const [local, resource] of resources) {
-      const re = new RegExp(`(?<![\\w$.])${escapeRegExp(local)}\\s*\\??\\.\\s*(${IDENT})\\s*\\(`, "g");
+      const re = new RegExp(`(?<![\\w$.])${escapeRegExp(local)}\\s*\\??\\.\\s*(${IDENT})`, "g");
       for (const m of content.matchAll(re)) usage.calls.push({ path, name: `${resource}.${m[1]}` });
     }
     for (const ns of namespaces) {
       const re = new RegExp(
-        `(?<![\\w$.])${escapeRegExp(ns)}\\s*\\??\\.\\s*(${IDENT})\\s*\\??\\.\\s*(${IDENT})\\s*\\(`,
+        `(?<![\\w$.])${escapeRegExp(ns)}\\s*\\??\\.\\s*(${IDENT})\\s*\\??\\.\\s*(${IDENT})`,
         "g",
       );
       for (const m of content.matchAll(re)) usage.calls.push({ path, name: `${m[1]}.${m[2]}` });

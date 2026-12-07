@@ -210,6 +210,13 @@ describe("validateFiles", () => {
     ]);
   });
 
+  it("unknown-highlevel-function: an unknown function passed by reference", () => {
+    const result = run({ "src/App.vue": appWith("load(contacts.nope);") });
+    expect(result.failures.filter((f) => f.rule === "unknown-highlevel-function").map((f) => f.message)).toEqual([
+      expect.stringMatching(/contacts\.nope is not/),
+    ]);
+  });
+
   it("network-access: fetch, XMLHttpRequest, WebSocket and URLs", () => {
     const result = run({
       "src/n1.ts": 'export const go = () => fetch("/x");',
