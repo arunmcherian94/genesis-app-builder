@@ -722,7 +722,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     ServiceUnavailable:
-      description: HighLevel unreachable or the circuit breaker is open (`hl-upstream-error`); `Retry-After` says when to retry.
+      description: Breaker open for this sub-account, token refresh busy or failing, or HighLevel rate-limiting it after retries; `Retry-After` says when to try again.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
