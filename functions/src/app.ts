@@ -6,6 +6,9 @@ import cors from "cors";
 import express, { Router, type Express, type Request, type Response } from "express";
 
 import type { Config } from "./config.js";
+import { CircuitBreaker } from "./highlevel/breaker.js";
+import { gatewayRoutes } from "./gateway/routes.js";
+import type { GatewayDeps } from "./gateway/service.js";
 import type { components } from "./generated/api.js";
 import { log, type Logger } from "./lib/logger.js";
 import { meRoutes } from "./me/routes.js";
@@ -74,6 +77,12 @@ export interface AppDeps {
    * /v1/projects routes are not mounted (404).
    */
   projects?: ProjectsDeps;
+  /**
+   * Preview passes and the HighLevel gateway (S5). Optional like `projects`;
+   * when absent, their routes are not mounted (404) and every preview pass
+   * is refused (401).
+   */
+  gateway?: GatewayDeps;
 }
 
 /** The real API routes; each must be declared in openapi.yaml. */
@@ -92,6 +101,16 @@ export function mountApiRoutes(router: Router, config: Config, deps: AppDeps, lo
   }
   if (deps.projects !== undefined) {
     router.use(projectsRoutes({ deps: deps.projects, listLimit: config.projectsListLimit, logger }));
+  }
+  if (deps.gateway !== undefined) {
+    // One breaker per app, i.e. per function instance (spec note b).
+    const breaker =
+      deps.gateway.breaker ??
+      new CircuitBreaker({
+        failureThreshold: config.gateway.breakerFailureThreshold,
+        cooldownSeconds: config.gateway.breakerCooldownSeconds,
+      });
+    router.use(gatewayRoutes({ deps: deps.gateway, breaker, config, logger }));
   }
 }
 
@@ -132,6 +151,7 @@ export function createApp(config: Config, deps: AppDeps): Express {
     openApiValidation({
       specPath: deps.specPath ?? DEFAULT_SPEC_PATH,
       verifyIdToken: deps.verifyIdToken,
+      previewPass: deps.gateway && { secret: deps.gateway.passSecret, now: deps.gateway.now },
     }),
   );
 
