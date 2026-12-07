@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { CheckIcon, CircleIcon } from '@lucide/vue'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { components } from '@/generated/api'
+
+defineProps<{
+  plan: components['schemas']['GenerationPlan'] | null
+  noPlan: boolean
+  filesDone: ReadonlySet<string>
+}>()
+</script>
+
+<template>
+  <Card size="sm">
+    <CardHeader>
+      <CardTitle>Plan</CardTitle>
+    </CardHeader>
+    <CardContent class="space-y-3 text-sm">
+      <p v-if="noPlan" class="text-muted-foreground">No plan provided</p>
+      <template v-else-if="plan">
+        <section v-if="plan.steps.length">
+          <h3 class="mb-1 text-xs font-medium text-muted-foreground">Steps</h3>
+          <ul class="list-disc space-y-0.5 pl-4">
+            <li v-for="s in plan.steps" :key="s">{{ s }}</li>
+          </ul>
+        </section>
+        <section v-if="plan.files.length">
+          <h3 class="mb-1 text-xs font-medium text-muted-foreground">Files</h3>
+          <ul class="space-y-0.5">
+            <li v-for="f in plan.files" :key="f" class="flex items-center gap-1.5">
+              <CheckIcon v-if="filesDone.has(f)" class="size-3.5 text-primary" aria-label="Done" />
+              <CircleIcon v-else class="size-3.5 text-muted-foreground/50" aria-hidden="true" />
+              <span class="font-mono text-xs">{{ f }}</span>
+            </li>
+          </ul>
+        </section>
+        <section v-if="plan.apis.length">
+          <h3 class="mb-1 text-xs font-medium text-muted-foreground">APIs</h3>
+          <ul class="list-disc space-y-0.5 pl-4">
+            <li v-for="a in plan.apis" :key="a" class="font-mono text-xs">{{ a }}</li>
+          </ul>
+        </section>
+        <section v-if="plan.assumptions.length">
+          <h3 class="mb-1 text-xs font-medium text-muted-foreground">Assumptions</h3>
+          <ul class="list-disc space-y-0.5 pl-4">
+            <li v-for="a in plan.assumptions" :key="a">{{ a }}</li>
+          </ul>
+        </section>
+      </template>
+    </CardContent>
+  </Card>
+</template>
