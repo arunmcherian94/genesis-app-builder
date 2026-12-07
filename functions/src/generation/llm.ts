@@ -77,6 +77,8 @@ export class LlmError extends Error {
   readonly partialText: string;
   /** Usage known when the call failed (zeros when none). */
   readonly usage: TokenUsage;
+  /** True when `usage.outputTokens` was estimated from the partial text (the API reported fewer). */
+  readonly usageEstimated: boolean;
   /** HTTP status of an API error, when there was one. */
   readonly status: number | null;
   readonly requestId: string | null;
@@ -89,6 +91,7 @@ export class LlmError extends Error {
     message: string;
     partialText: string;
     usage: TokenUsage;
+    usageEstimated?: boolean;
     status: number | null;
     requestId: string | null;
     firstTokenMs: number | null;
@@ -101,6 +104,7 @@ export class LlmError extends Error {
     this.failureCause = init.failureCause;
     this.partialText = init.partialText;
     this.usage = init.usage;
+    this.usageEstimated = init.usageEstimated ?? false;
     this.status = init.status;
     this.requestId = init.requestId;
     this.firstTokenMs = init.firstTokenMs;
@@ -151,6 +155,20 @@ export function toUsage(usage: UsageLike | null | undefined): TokenUsage {
 
 /** The part of the SDK client the LLM client uses (lets tests pass a stand-in). */
 export type MessagesApi = Pick<Anthropic["messages"], "stream">;
+
+/** Rough characters per output token, to cost a stream that failed before the API reported usage. */
+export const CHARS_PER_TOKEN = 4;
+
+/**
+ * Usage of a failed call. A stream that dies mid-way often reports few or no
+ * output tokens although text was generated (and billed), so take the larger
+ * of the reported count and an estimate from the text received.
+ */
+function failedUsage(reported: TokenUsage, partialText: string): { usage: TokenUsage; estimated: boolean } {
+  const estimate = Math.ceil(partialText.length / CHARS_PER_TOKEN);
+  if (estimate <= reported.outputTokens) return { usage: reported, estimated: false };
+  return { usage: { ...reported, outputTokens: estimate }, estimated: true };
+}
 
 /** An `LlmClient` over a `messages` API; `now` is injectable for tests. */
 export function createLlmClient(api: MessagesApi, now: () => number = Date.now): LlmClient {
@@ -211,13 +229,15 @@ export function createLlmClient(api: MessagesApi, now: () => number = Date.now):
         const status = e instanceof Anthropic.APIError && typeof e.status === "number" ? e.status : null;
         const kind: LlmErrorKind =
           text !== "" ? "interrupted" : failureCause === "idle" || failureCause === "timeout" ? "timeout" : "unavailable";
+        const failed = failedUsage(toUsage(stream.currentMessage?.usage), text);
         throw new LlmError({
           kind,
           failureCause,
           // Only the SDK's error class and status: its message can quote the request.
           message: `LLM call ${kind} (${failureCause}${status !== null ? ` ${status}` : ""})`,
           partialText: text,
-          usage: toUsage(stream.currentMessage?.usage),
+          usage: failed.usage,
+          usageEstimated: failed.estimated,
           status,
           requestId: (e instanceof Anthropic.APIError ? e.requestID : null) ?? stream.request_id ?? null,
           firstTokenMs,

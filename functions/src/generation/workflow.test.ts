@@ -116,7 +116,7 @@ interface Script {
   refused?: boolean;
   usage?: TokenUsage;
   /** Throw an LlmError after the chunks. */
-  error?: { kind?: LlmErrorKind; failureCause: LlmFailureCause };
+  error?: { kind?: LlmErrorKind; failureCause: LlmFailureCause; usageEstimated?: boolean };
 }
 
 function fakeLlm(scripts: Script[], clock: { now: number }) {
@@ -141,6 +141,7 @@ function fakeLlm(scripts: Script[], clock: { now: number }) {
           message: "scripted failure",
           partialText: text,
           usage: script.usage ?? ZERO_USAGE,
+          usageEstimated: script.error.usageEstimated,
           status: null,
           requestId: `req_${requests.length}`,
           firstTokenMs: text === "" ? null : 10,
@@ -528,6 +529,14 @@ describe("runGeneration: LLM errors and budgets (AC8)", () => {
     expect(doneOf(r.last).reason).toBe(type(reason));
     expect(r.repo.finished[0]?.error?.type).toBe(type(reason));
     expect(r.repo.finished[0]?.flags).toContain("unclosed-file:src/components/Half.vue");
+  });
+
+  it("an estimated failed call is costed and marked estimated in the record", async () => {
+    const usage = { ...ZERO_USAGE, inputTokens: 1000, outputTokens: 4000 };
+    const r = await run({ scripts: [{ text: `${PLAN}<file path="src/main.ts">\nimport`, usage, error: { failureCause: "idle", usageEstimated: true } }] });
+    const call = r.repo.finished[0]?.usage.calls[0];
+    expect(call).toMatchObject({ outputTokens: 4000, estimated: true });
+    expect(call?.costUsd).toBeGreaterThan(0);
   });
 
   it("interrupted before any file closed → failed", async () => {

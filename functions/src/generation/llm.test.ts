@@ -212,6 +212,20 @@ describe("anthropic stream client", () => {
     expect(fake.calls()).toBe(1); // a stream that fails midway is never retried
   });
 
+  it("an interrupted stream with long partial text is costed from the text length", async () => {
+    const long = "x".repeat(4001);
+    const { llm } = client([{ chunks: [MESSAGE_START, BLOCK_START, delta(long), "stall"] }]);
+    const error = await failure(llm.stream(REQUEST, () => {}, { timeoutMs: 5000, idleTimeoutMs: 50 }));
+    expect(error.usage.outputTokens).toBe(1001);
+    expect(error.usageEstimated).toBe(true);
+  });
+
+  it("a short partial keeps the reported output tokens", async () => {
+    const { llm } = client([{ chunks: [MESSAGE_START, BLOCK_START, delta("ab"), "stall"] }]);
+    const error = await failure(llm.stream(REQUEST, () => {}, { timeoutMs: 5000, idleTimeoutMs: 50 }));
+    expect(error.usageEstimated).toBe(false);
+  });
+
   it("idle before any text → timeout", async () => {
     const { llm } = client([{ chunks: [MESSAGE_START, "stall"] }]);
     const error = await failure(llm.stream(REQUEST, () => {}, { timeoutMs: 5000, idleTimeoutMs: 50 }));

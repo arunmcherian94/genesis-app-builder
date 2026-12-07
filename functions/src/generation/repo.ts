@@ -110,6 +110,8 @@ export interface CallUsage {
   durationMs: number;
   firstTokenMs: number | null;
   requestId: string | null;
+  /** Present (true) when the output tokens were estimated from partial text, not reported. */
+  estimated?: true;
 }
 
 export interface RunUsage {

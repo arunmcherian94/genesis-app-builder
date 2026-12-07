@@ -516,6 +516,7 @@ export async function runGeneration(
       durationMs: result?.durationMs ?? error?.durationMs ?? 0,
       firstTokenMs: result?.firstTokenMs ?? error?.firstTokenMs ?? null,
       requestId: result?.requestId ?? error?.requestId ?? null,
+      ...(error?.usageEstimated === true ? { estimated: true as const } : {}),
     };
     calls.push(call);
     logger[error === null ? "info" : "warn"]("generation", {
@@ -528,6 +529,7 @@ export async function runGeneration(
       outputTokens: usage.outputTokens,
       cacheReadTokens: usage.cacheReadTokens,
       cacheWriteTokens: usage.cacheWriteTokens,
+      usageEstimated: call.estimated === true,
       costUsd,
       durationMs: call.durationMs,
       firstTokenMs: call.firstTokenMs,
