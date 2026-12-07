@@ -201,10 +201,10 @@ describe("parser", () => {
   it("<refuse> → refusal set, files before and after it discarded", () => {
     const text = `${PLAN}<file path="src/a.ts">\nx\n</file>\n<refuse reason="Not an app request."/>\n<file path="src/b.ts">\ny\n</file>`;
     const { result, events } = feed(text);
-    expect(result.refusal).toEqual({ reason: "Not an app request." });
+    expect(result.refusal).toEqual({ reason: "Not an app request.", example: null });
     expect(result.files).toEqual([]);
     expect(result.deletes).toEqual([]);
-    expect(events[events.length - 1]).toEqual({ type: "refuse", reason: "Not an app request." });
+    expect(events[events.length - 1]).toEqual({ type: "refuse", reason: "Not an app request.", example: null });
     expect(events.some((e) => e.type === "file_start" && e.path === "src/b.ts")).toBe(false);
   });
 
@@ -212,8 +212,27 @@ describe("parser", () => {
     for (const size of [1, 3, 100]) {
       expect(feed("<refuse>\nI can only build apps.\n</refuse>", size).result.refusal).toEqual({
         reason: "I can only build apps.",
+        example: null,
       });
     }
+  });
+
+  it("<refuse> reads the example prompt, in either quote style and split across chunks", () => {
+    const text = `<refuse reason="React isn't available in Genesis." example='Build a contact list in Vue with search'/>`;
+    for (const size of [1, 7, 500]) {
+      const { result, events } = feed(text, size);
+      const refusal = { reason: "React isn't available in Genesis.", example: "Build a contact list in Vue with search" };
+      expect(result.refusal).toEqual(refusal);
+      expect(events).toEqual([{ type: "refuse", ...refusal }]);
+    }
+  });
+
+  it("<refuse example=...>reason</refuse> keeps the example; a blank example is null", () => {
+    expect(feed('<refuse example="Build a contact list">\nNot an app.\n</refuse>', 2).result.refusal).toEqual({
+      reason: "Not an app.",
+      example: "Build a contact list",
+    });
+    expect(feed('<refuse reason="No." example="  "/>').result.refusal).toEqual({ reason: "No.", example: null });
   });
 
   it("ignores lookalike tags and markers without a path", () => {

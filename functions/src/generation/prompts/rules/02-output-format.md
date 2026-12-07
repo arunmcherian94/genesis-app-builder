@@ -31,6 +31,6 @@ Assumptions:
 
 Or, to decline, your whole answer is one line and nothing else:
 
-<refuse reason="Why, in one or two sentences, and what you can do instead."/>
+<refuse reason="Why, in one or two sentences, and what you can do instead." example="A prompt Genesis can build, in one sentence."/>
 
-The reason is plain text without double quotes or markup.
+The reason and the example are plain text without double quotes or markup. The example is a request the user could send next that you would build (see Refusals).

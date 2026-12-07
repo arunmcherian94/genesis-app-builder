@@ -9,7 +9,10 @@
 //   </file>                       `</file>` (a `</file>` anywhere else is code)
 //   <delete path="src/Old.vue"/>  removes a file
 //   <summary> ... </summary>      a short summary for the chat
-//   <refuse reason="..."/>        the model declines (or <refuse>reason</refuse>)
+//   <refuse reason="..." example="..."/>
+//                                 the model declines, with an example prompt
+//                                 it could build (or <refuse>reason</refuse>;
+//                                 `example` is optional in both forms)
 //
 // `push(chunk)` takes the stream in pieces of any size, split anywhere (inside
 // a tag, inside `</file>`, inside a "\r\n"), and returns the events it can
@@ -28,11 +31,17 @@ export type ParserEvent =
   | { type: "file_end"; path: string; bytes: number }
   | { type: "delete"; path: string }
   | { type: "summary"; text: string }
-  | { type: "refuse"; reason: string };
+  | { type: "refuse"; reason: string; example: string | null };
 
 export interface ParsedFile {
   path: string;
   content: string;
+}
+
+/** Why the model declined, and the example prompt it offered instead (null when it gave none). */
+export interface Refusal {
+  reason: string;
+  example: string | null;
 }
 
 export interface ParseResult {
@@ -43,7 +52,7 @@ export interface ParseResult {
   /** Deleted paths, in the order of their last marker; empty after a refusal. */
   deletes: string[];
   summary: string | null;
-  refusal: { reason: string } | null;
+  refusal: Refusal | null;
   /** Path of a file still open when the stream ended; its content is dropped. */
   unclosedFile: string | null;
   /**
@@ -75,7 +84,13 @@ type Block = "plan" | "summary" | "refuse";
 
 type State =
   | { kind: "outside" }
-  | { kind: "block"; block: Block; text: string }
+  | {
+      kind: "block";
+      block: Block;
+      text: string;
+      /** The opening `<refuse>` tag's `example`, for the block form. */
+      example?: string | null;
+    }
   | {
       kind: "file";
       path: string;
@@ -191,7 +206,7 @@ export function createParser(): StreamParser {
   let state: State = { kind: "outside" };
   let plan: GenerationPlan | null = null;
   let summary: string | null = null;
-  let refusal: { reason: string } | null = null;
+  let refusal: Refusal | null = null;
   const changes = new Map<string, Change>();
   const flags: string[] = [];
 
@@ -203,14 +218,15 @@ export function createParser(): StreamParser {
     changes.set(path, change);
   }
 
-  function refuse(reason: string, events: ParserEvent[]): void {
-    refusal = { reason: reason.trim() };
-    events.push({ type: "refuse", reason: refusal.reason });
+  function refuse(reason: string, example: string | null, events: ParserEvent[]): void {
+    const cleanExample = example?.trim() ?? "";
+    refusal = { reason: reason.trim(), example: cleanExample === "" ? null : cleanExample };
+    events.push({ type: "refuse", reason: refusal.reason, example: refusal.example });
     state = { kind: "refused" };
     buf = "";
   }
 
-  function closeBlock(block: Block, text: string, events: ParserEvent[]): void {
+  function closeBlock(block: Block, text: string, example: string | null, events: ParserEvent[]): void {
     if (block === "plan") {
       if (plan !== null) {
         flags.push("duplicate-plan");
@@ -223,7 +239,7 @@ export function createParser(): StreamParser {
       summary = text.trim();
       events.push({ type: "summary", text: summary });
     } else {
-      refuse(text, events);
+      refuse(text, example, events);
     }
   }
 
@@ -269,8 +285,9 @@ export function createParser(): StreamParser {
         return;
       case "refuse": {
         const reason = attribute(tag, "reason");
-        if (reason !== null || selfClosing) refuse(reason ?? "", events);
-        else state = { kind: "block", block: "refuse", text: "" };
+        const example = attribute(tag, "example");
+        if (reason !== null || selfClosing) refuse(reason ?? "", example, events);
+        else state = { kind: "block", block: "refuse", text: "", example };
         return;
       }
       case "delete": {
@@ -310,7 +327,7 @@ export function createParser(): StreamParser {
     s.text += buf.slice(0, at);
     buf = buf.slice(at + close.length);
     state = { kind: "outside" };
-    closeBlock(s.block, s.text, events);
+    closeBlock(s.block, s.text, s.example ?? null, events);
     return true;
   }
 
@@ -419,7 +436,7 @@ export function createParser(): StreamParser {
           flags.push("unclosed-summary");
           if (summary !== null) flags.push("duplicate-summary");
           summary = text.trim();
-        } else refuse(text, events);
+        } else refuse(text, s.example ?? null, events);
       }
       buf = "";
       if (plan === null) flags.push("no-plan");
