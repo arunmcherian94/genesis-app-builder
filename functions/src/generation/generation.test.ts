@@ -406,6 +406,7 @@ describe("POST /v1/projects/{projectId}/generations: the stream (AC6)", () => {
       title: "Model unavailable",
       status: 503,
       detail: expect.any(String),
+      instance: PATH,
       requestId: res.headers["x-request-id"],
       generationId: "gen1",
     });

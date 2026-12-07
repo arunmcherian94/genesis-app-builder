@@ -835,6 +835,8 @@ export async function runGeneration(
           title: problem.title,
           status: problem.status,
           detail: outcome.detail,
+          // Always set by the problem factory; the schema needs it on the event.
+          instance: problem.instance ?? "",
           requestId: run.requestId,
         });
     } else {
