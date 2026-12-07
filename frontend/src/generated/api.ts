@@ -178,6 +178,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{projectId}/generations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate or change the app of a project from a prompt
+         * @description Runs the generation workflow (gate, one streamed generation, validate and repair, save
+         *     with a snapshot) and streams its progress as server-sent events. Problems found before
+         *     the stream starts are ordinary problem responses: 404 (project missing, deleted or not
+         *     the caller's), 409 (`hl-not-connected`, `hl-reconnect-required`, `generation-in-progress`),
+         *     422 (`validation-failed`, `prompt-rejected`: over the configured length, a harmful
+         *     pattern or an injection phrase), 429 (`rate-limited`: hourly or daily limit) and 503
+         *     (`spend-cap-reached`). After that the status is 200 and the outcome is in the last event.
+         *
+         *     Each event is `id: <n>`, `event: <name>`, `data: <json>`, with an increasing id.
+         *     The events and their payload schemas: `meta` (GenerationMetaEvent, always first),
+         *     `stage` (GenerationStageEvent), `plan` (GenerationPlanEvent), `file_start`
+         *     (GenerationFileStartEvent), `token` (GenerationTokenEvent), `file_end`
+         *     (GenerationFileEndEvent), `heartbeat` (GenerationHeartbeatEvent, about every 15 s),
+         *     and last `done` (GenerationDoneEvent) or `error` (GenerationErrorEvent, a run that
+         *     failed with nothing applied; the same fields as a problem). A client that disconnects
+         *     does not stop the run: it finishes and is recorded in `projects/{id}/generations`.
+         */
+        post: operations["createGeneration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/gateway/{resource}/{operation}": {
         parameters: {
             query?: never;
@@ -285,6 +322,99 @@ export interface components {
         ProjectList: {
             items: components["schemas"]["Project"][];
         };
+        GenerationCreate: {
+            /**
+             * @description What to build or change. There is no maximum length here: the limit is
+             *     configuration, checked by the gate, which answers 422 `prompt-rejected`.
+             */
+            prompt: string;
+        };
+        /** @description First event of the stream. */
+        GenerationMetaEvent: {
+            generationId: string;
+            projectId: string;
+            /** @constant */
+            protocol: 1;
+        };
+        /** @enum {string} */
+        GenerationStageName: "checking" | "planning" | "generating" | "validating" | "repairing" | "saving";
+        GenerationStageEvent: {
+            name: components["schemas"]["GenerationStageName"];
+            /** @description 0 for the first generation, 1 and up for repair rounds. */
+            round: number;
+        };
+        GenerationPlan: {
+            steps: string[];
+            files: string[];
+            apis: string[];
+            assumptions: string[];
+            /** @description False when the model sent no `<plan>` block ("no plan provided"). */
+            provided: boolean;
+        };
+        GenerationPlanEvent: components["schemas"]["GenerationPlan"];
+        GenerationFileStartEvent: {
+            path: string;
+            round: number;
+        };
+        GenerationTokenEvent: {
+            path: string;
+            /** @description A piece of the file's content, in order. */
+            text: string;
+        };
+        GenerationFileEndEvent: {
+            path: string;
+            bytes: number;
+        };
+        GenerationHeartbeatEvent: Record<string, never>;
+        ChangedFile: {
+            path: string;
+            /** @enum {string} */
+            change: "added" | "modified" | "deleted";
+        };
+        ValidationFailure: {
+            path: string;
+            rule: string;
+            message: string;
+        };
+        GenerationUsageSummary: {
+            inputTokens: number;
+            outputTokens: number;
+            /** @description Estimated cost, from a configured price table. */
+            costUsd: number;
+            durationMs: number;
+        };
+        GenerationRefusal: {
+            reason: string;
+            examplePrompt: string;
+        };
+        /** @description Last event of a run that ended `completed`, `partial` or `refused`. */
+        GenerationDoneEvent: {
+            generationId: string;
+            /** @enum {string} */
+            status: "completed" | "partial" | "refused";
+            /** @description The problem type that cut the run short (for example `budget-exceeded`), or null. */
+            reason: string | null;
+            summary: string | null;
+            refusal: components["schemas"]["GenerationRefusal"] | null;
+            snapshotId: string | null;
+            changedFiles: components["schemas"]["ChangedFile"][];
+            scopes: string[];
+            failures: components["schemas"]["ValidationFailure"][];
+            usage: components["schemas"]["GenerationUsageSummary"];
+        };
+        /**
+         * @description Last event of a run that failed with nothing applied. The problem fields (RFC 9457)
+         *     plus the ID of the run.
+         */
+        GenerationErrorEvent: {
+            /** Format: uri */
+            type: string;
+            title: string;
+            status: number;
+            detail: string;
+            requestId: string;
+            generationId: string;
+        };
         FieldError: {
             /** @description Location of the offending value, for example `/name`. */
             path: string;
@@ -367,7 +497,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description A state the user can fix: `hl-not-connected` or `hl-reconnect-required` (sub-account or missing scope). */
+        /** @description A state the user can fix: `hl-not-connected` or `hl-reconnect-required` (sub-account or missing scope), or `generation-in-progress` (one run per user at a time). */
         Conflict: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -401,7 +531,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Breaker open for this sub-account, token refresh busy or failing, or HighLevel rate-limiting it after retries; `Retry-After` says when to try again. */
+        /** @description Breaker open for this sub-account, token refresh busy or failing, HighLevel rate-limiting it after retries, or the daily spend cap reached (`spend-cap-reached`); `Retry-After` says when to try again. */
         ServiceUnavailable: {
             headers: {
                 "X-Request-Id": components["headers"]["XRequestId"];
@@ -723,6 +853,42 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             500: components["responses"]["Internal"];
+            "4XX": components["responses"]["ClientError"];
+        };
+    };
+    createGeneration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerationCreate"];
+            };
+        };
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            405: components["responses"]["MethodNotAllowed"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Internal"];
+            503: components["responses"]["ServiceUnavailable"];
             "4XX": components["responses"]["ClientError"];
         };
     };
