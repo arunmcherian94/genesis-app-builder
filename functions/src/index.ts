@@ -16,6 +16,7 @@ import { firestoreRateLimiter } from "./lib/tokenBucket.js";
 import { createTokenProvider, type TokenProvider } from "./oauth/refresh.js";
 import { firestoreOAuthRepo } from "./oauth/repo.js";
 import { firestoreProjectsRepo } from "./projects/repo.js";
+import { firestoreSnapshotsRepo } from "./snapshots/repo.js";
 
 const config = loadConfig();
 
@@ -99,6 +100,7 @@ export const api = onRequest(
     },
     projects: { repo: projectsRepo },
     files: { repo: firestoreFilesRepo(firestore) },
+    snapshots: { repo: firestoreSnapshotsRepo(firestore) },
     gateway: {
       projects: projectsRepo,
       repo: gatewayRepo,
