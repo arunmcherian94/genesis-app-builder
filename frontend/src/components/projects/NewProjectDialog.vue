@@ -24,13 +24,17 @@ import type { ConnectedLocation } from '@/composables/useLocations'
 import { useProjectActions } from '@/composables/useProjectActions'
 import { PROJECT_DESCRIPTION_MAX, PROJECT_NAME_MAX } from './limits'
 
-const props = defineProps<{ locations: readonly ConnectedLocation[] }>()
+const props = defineProps<{
+  locations: readonly ConnectedLocation[]
+  loading: boolean
+  error: string | null
+}>()
 
 // `v-model:open` on the parent is two-way: it passes `open` in and receives
 // `update:open` when the dialog wants to close (Esc, overlay click, Cancel).
 const open = defineModel<boolean>('open', { required: true })
 
-const { create, pending, error, clearError } = useProjectActions()
+const { create, pending, error: createError, clearError } = useProjectActions()
 
 const name = ref('')
 const description = ref('')
@@ -38,8 +42,12 @@ const locationId = ref('')
 
 // Only sub-accounts that are working can host a new project.
 const connected = computed(() => props.locations.filter((l) => l.status === 'connected'))
+// The chosen sub-account must still be connected (it can go stale while the dialog is open).
 const canSubmit = computed(
-  () => name.value.trim() !== '' && locationId.value !== '' && !pending.value,
+  () =>
+    name.value.trim() !== '' &&
+    connected.value.some((l) => l.locationId === locationId.value) &&
+    !pending.value,
 )
 
 // Start every time from an empty form with no error.
@@ -51,6 +59,11 @@ watch(open, (isOpen) => {
     clearError()
   }
 })
+
+// Esc and outside clicks must not close the dialog while the request is in flight.
+function keepOpenWhilePending(e: Event) {
+  if (pending.value) e.preventDefault()
+}
 
 async function onSubmit() {
   if (!canSubmit.value) return
@@ -65,7 +78,10 @@ async function onSubmit() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent>
+    <DialogContent
+      @escape-key-down="keepOpenWhilePending"
+      @interaction-outside="keepOpenWhilePending"
+    >
       <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
         <DialogHeader>
           <DialogTitle>New project</DialogTitle>
@@ -91,7 +107,13 @@ async function onSubmit() {
 
         <div class="flex flex-col gap-2">
           <Label for="project-location">Sub-account</Label>
-          <p v-if="connected.length === 0" class="text-muted-foreground text-sm">
+          <p v-if="props.loading" class="text-muted-foreground text-sm" role="status">
+            Loading sub-accounts...
+          </p>
+          <p v-else-if="props.error" class="text-destructive text-sm" role="alert">
+            Sub-accounts couldn't be loaded. Close this and try again.
+          </p>
+          <p v-else-if="connected.length === 0" class="text-muted-foreground text-sm">
             Connect a sub-account first
           </p>
           <Select v-else v-model="locationId">
@@ -106,12 +128,14 @@ async function onSubmit() {
           </Select>
         </div>
 
-        <Alert v-if="error" variant="destructive" role="alert">
-          <AlertDescription>{{ error }}</AlertDescription>
+        <Alert v-if="createError" variant="destructive" role="alert">
+          <AlertDescription>{{ createError }}</AlertDescription>
         </Alert>
 
         <DialogFooter>
-          <Button type="button" variant="outline" @click="open = false">Cancel</Button>
+          <Button type="button" variant="outline" :disabled="pending" @click="open = false">
+            Cancel
+          </Button>
           <Button type="submit" :disabled="!canSubmit">
             {{ pending ? 'Creating...' : 'Create' }}
           </Button>
