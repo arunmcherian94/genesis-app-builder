@@ -244,6 +244,21 @@ describe("contract edges", () => {
     expectProblem(res, 422);
     expect(errorPaths(res)).toEqual(["/"]);
   });
+
+  it("PATCH rejects a blank or too-long name and a too-long description", async () => {
+    const s = setup();
+    const { id } = await create(s);
+    const bad: [Record<string, string>, string][] = [
+      [{ name: "   " }, "/name"],
+      [{ name: "x".repeat(81) }, "/name"],
+      [{ description: "x".repeat(501) }, "/description"],
+    ];
+    for (const [body, path] of bad) {
+      const res = await s.user1.patch(`/v1/projects/${id}`, body);
+      expectProblem(res, 422);
+      expect(errorPaths(res)).toContain(path);
+    }
+  });
 });
 
 describe("read, rename, delete", () => {
