@@ -842,7 +842,7 @@ components:
         Last event of a run that failed with nothing applied. The problem fields (RFC 9457)
         plus the ID of the run.
       additionalProperties: false
-      required: [type, title, status, detail, requestId, generationId]
+      required: [type, title, status, detail, instance, requestId, generationId]
       properties:
         type:
           type: string
@@ -852,6 +852,8 @@ components:
         status:
           type: integer
         detail:
+          type: string
+        instance:
           type: string
         requestId:
           type: string
