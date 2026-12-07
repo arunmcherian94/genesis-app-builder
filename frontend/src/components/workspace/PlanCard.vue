@@ -41,7 +41,7 @@ defineProps<{
               />
               <span>
                 <span class="font-mono text-xs">{{ splitPlanFile(f).path }}</span>
-                <span v-if="splitPlanFile(f).note" class="text-muted-foreground">
+                <span v-if="splitPlanFile(f).note" class="ml-1.5 text-muted-foreground">
                   {{ splitPlanFile(f).note }}</span
                 >
               </span>
