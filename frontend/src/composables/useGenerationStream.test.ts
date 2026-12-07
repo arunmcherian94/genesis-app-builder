@@ -147,6 +147,30 @@ describe('startGenerationStream', () => {
     expect(await ended).toEqual({ kind: 'interrupted', reason: 'closed', generationId: 'g1' })
   })
 
+  it('a throwing event handler ends as client-error, not network', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let body!: ReturnType<typeof streamResponse>
+    fetchMock.mockImplementation(async (_url, init) => {
+      body = streamResponse(init?.signal)
+      return body.response
+    })
+    const seen: string[] = []
+    const ended = startGenerationStream('p1', 'x', (e) => {
+      seen.push(e.name)
+      if (e.name === 'stage') throw new Error('bug in the page')
+    })
+    await vi.waitFor(() => expect(body).toBeDefined())
+    body.push(sse('meta', meta) + sse('stage', { name: 'checking', round: 0 }, 2))
+    expect(await ended).toEqual({
+      kind: 'interrupted',
+      reason: 'client-error',
+      generationId: 'g1',
+    })
+    expect(seen).toEqual(['meta', 'stage'])
+    expect(logged).toHaveBeenCalledOnce()
+    logged.mockRestore()
+  })
+
   it('no bytes for the idle timeout → interrupted', async () => {
     vi.useFakeTimers()
     const { ended, ready } = start()

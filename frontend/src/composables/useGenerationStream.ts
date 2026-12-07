@@ -18,7 +18,9 @@ export type GenerationStreamEvent =
  * How a stream ended.
  * - `done` / `error`: the server's last event.
  * - `interrupted`: the stream stopped without either (closed, dropped, or silent for longer than
- *   the idle timeout). The run may still be going on the server; `generationId` comes from `meta`.
+ *   the idle timeout), or `onEvent` threw (`client-error`: a bug on this page, logged to the
+ *   console, and the stream is let go). The run may still be going on the server; `generationId`
+ *   comes from `meta`.
  * - `rejected`: no stream at all: a problem response (422, 409, 429, 503), a connect timeout, a
  *   network failure or a login failure, as an ApiError.
  * - `aborted`: the caller's signal fired.
@@ -28,7 +30,7 @@ export type GenerationStreamEnd =
   | { kind: 'error'; event: Schemas['GenerationErrorEvent'] }
   | {
       kind: 'interrupted'
-      reason: 'closed' | 'idle-timeout' | 'network'
+      reason: 'closed' | 'idle-timeout' | 'network' | 'client-error'
       generationId: string | null
     }
   | { kind: 'rejected'; error: ApiError }
@@ -130,26 +132,42 @@ export async function startGenerationStream(
 
     const reader = res.body.getReader()
     const decoder = new TextDecoder()
+    // A throw from `onEvent` (via the parser) is a bug on this page, not a network problem: it is
+    // logged and the stream is let go, so the caller follows the run another way.
+    const clientError = (e: unknown): GenerationStreamEnd => {
+      console.error('Generation stream: the event handler failed', e)
+      reader.cancel().catch(() => {})
+      return { kind: 'interrupted', reason: 'client-error', generationId }
+    }
     arm(generationIdleTimeoutMs, 'idle')
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        arm(generationIdleTimeoutMs, 'idle')
-        parser.feed(decoder.decode(value, { stream: true }))
-        if (end !== null) break
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array>
+      try {
+        chunk = await reader.read()
+      } catch {
+        if (signal?.aborted) return { kind: 'aborted' }
+        const reason = timedOut === 'idle' ? 'idle-timeout' : 'network'
+        return { kind: 'interrupted', reason, generationId }
       }
-    } catch {
-      if (signal?.aborted) return { kind: 'aborted' }
-      const reason = timedOut === 'idle' ? 'idle-timeout' : 'network'
-      return { kind: 'interrupted', reason, generationId }
+      if (chunk.done) break
+      arm(generationIdleTimeoutMs, 'idle')
+      try {
+        parser.feed(decoder.decode(chunk.value, { stream: true }))
+      } catch (e) {
+        return clientError(e)
+      }
+      if (end !== null) break
     }
     if (end !== null) {
       reader.cancel().catch(() => {}) // the run is over; release the connection
       return end
     }
-    parser.feed(decoder.decode())
-    parser.end()
+    try {
+      parser.feed(decoder.decode())
+      parser.end()
+    } catch (e) {
+      return clientError(e)
+    }
     // A last event may sit in the decoder's tail; `end` is set by the parser callback above.
     return (
       (end as GenerationStreamEnd | null) ?? {
