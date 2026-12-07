@@ -448,6 +448,49 @@ paths:
           $ref: "#/components/responses/ClientError"
         "500":
           $ref: "#/components/responses/Internal"
+  /v1/projects/{projectId}/snapshots/{snapshotId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/SnapshotId"
+    post:
+      operationId: restoreSnapshot
+      summary: Bring back the files of a snapshot, as a new snapshot
+      description: |
+        Makes the project's files those of the snapshot, in one transaction. If the project has
+        hand edits not yet in a snapshot, a `manual` snapshot of the files as they are is taken
+        first. Files not in the snapshot are deleted; the others are written with
+        `updatedBy: "restore"` when their content differs. The files Genesis writes itself
+        (`src/lib/highlevel.ts`, `app.manifest.json`) are rebuilt from today's module and a scan
+        of the restored files, not copied from the snapshot. The result is recorded as a new
+        `restore` snapshot (with `restoredFrom`), and the project's `passVersion` goes up by one,
+        so earlier preview passes stop working. No body.
+        A project that is missing, deleted or not the caller's is 404, and so is a snapshot ID
+        that is not in this project. A restore while a generation of this project is running is
+        409 (`generation-in-progress`). A snapshot stored in a format this server cannot read is 422.
+      responses:
+        "200":
+          description: The restore snapshot and the project's new pass version.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SnapshotRestored"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
   /v1/gateway/{resource}/{operation}:
     parameters:
       - name: resource
@@ -530,6 +573,13 @@ components:
   parameters:
     ProjectId:
       name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9]{1,64}$"
+    SnapshotId:
+      name: snapshotId
       in: path
       required: true
       schema:
@@ -731,6 +781,25 @@ components:
         updatedAt:
           type: string
           format: date-time
+    SnapshotRestored:
+      type: object
+      additionalProperties: false
+      required: [snapshotId, restoredFrom, manualSnapshotId, passVersion]
+      properties:
+        snapshotId:
+          type: string
+          description: The new `restore` snapshot, now the project's latest.
+        restoredFrom:
+          type: string
+          description: The snapshot whose files were brought back.
+        manualSnapshotId:
+          type:
+            - string
+            - "null"
+          description: The snapshot of the hand edits taken first, or null when there were none.
+        passVersion:
+          type: integer
+          description: The project's new pass version; passes of earlier versions are refused.
     GenerationCreate:
       type: object
       additionalProperties: false
