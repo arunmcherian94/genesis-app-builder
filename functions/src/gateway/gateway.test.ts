@@ -498,9 +498,19 @@ describe("POST /v1/gateway/{resource}/{operation}: HighLevel", () => {
     expect(s.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("HighLevel 403 is 404", async () => {
+    const s = setup({ fetch: recorded(() => json(403, { message: "Forbidden for this location" })) });
+    const res = await s.call("contacts.search", await s.pass(), {});
+    expectProblem(res, 404, "not-found");
+    expect(res.body.detail).toBe("HighLevel has no such record for this sub-account.");
+    expect(JSON.stringify(res.body)).not.toContain("Forbidden for this location");
+    expect(s.fetch).toHaveBeenCalledTimes(1);
+    expect(s.gatewayLines().at(-1)?.fields).toMatchObject({ outcome: "hl_not_found", hlStatus: 403 });
+  });
+
   it("maps HighLevel's other errors", async () => {
     const cases: [Response, number, string][] = [
-      [json(403, {}), 409, "hl-reconnect-required"],
+      [json(401, {}), 409, "hl-reconnect-required"],
       [json(404, {}), 404, "not-found"],
       [json(400, { message: "contact ada@example.com" }), 422, "validation-failed"],
       [json(422, {}), 422, "validation-failed"],

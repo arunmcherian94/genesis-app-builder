@@ -151,8 +151,9 @@ export type GatewayFailure =
   | { kind: "misconfigured" }
   | { kind: "rate_limited"; decision: DeniedDecision }
   | { kind: "breaker_open"; retryAfterSeconds: number }
-  /** HighLevel's 401/403: the token was refused (connection status unchanged, spec note d). */
+  /** HighLevel's 401: the token was refused (connection status unchanged, spec note d). */
   | { kind: "hl_unauthorized" }
+  /** HighLevel's 404, and its 403 (a record of another location): no such record here. */
   | { kind: "hl_not_found" }
   /** HighLevel's 400/422. */
   | { kind: "hl_rejected" }
@@ -314,8 +315,8 @@ function callFailure(ctx: GatewayContext, error: CallError): GatewayFailure {
       break;
   }
   const status = error.hlStatus;
-  if (status === 401 || status === 403) return { kind: "hl_unauthorized" };
-  if (status === 404) return { kind: "hl_not_found" };
+  if (status === 401) return { kind: "hl_unauthorized" };
+  if (status === 403 || status === 404) return { kind: "hl_not_found" };
   if (status === 400 || status === 422) return { kind: "hl_rejected" };
   if (status === 429) {
     return { kind: "hl_rate_limited", retryAfterSeconds: error.retryAfterSeconds ?? fallbackRetryAfterSeconds(ctx.config) };

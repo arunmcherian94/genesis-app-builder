@@ -31,7 +31,7 @@ const DETAIL = {
   internal: "An unexpected error occurred. Quote the requestId when reporting it.",
   breakerOpen: "HighLevel is failing for this sub-account; calls are paused briefly.",
   hlUnauthorized: "HighLevel refused this sub-account's access; connect it again from the dashboard.",
-  hlNotFound: "HighLevel has no such record.",
+  hlNotFound: "HighLevel has no such record for this sub-account.",
   hlRejected: "HighLevel rejected the params of this call.",
   hlRateLimited: "HighLevel is rate-limiting this sub-account; try again later.",
   hlError: "HighLevel did not answer as expected; try again.",

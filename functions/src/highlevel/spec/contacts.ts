@@ -46,7 +46,8 @@ export const contactsOperations: OperationSpec[] = [
   {
     // https://marketplace.gohighlevel.com/docs/ghl/contacts/get-contact
     // Response: `{ contact: {...} }`. HighLevel answers 403 when the contact
-    // belongs to another location, so a foreign contactId can't leak data.
+    // belongs to another location, so a foreign contactId can't leak data; the
+    // gateway maps that 403 to 404, like a missing contact.
     resource: "contacts",
     operation: "get",
     risk: "read",
