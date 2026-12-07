@@ -140,6 +140,13 @@ describe("server-only collections", () => {
   it("owner can't write oauthStates", async () => {
     await assertFails(setDoc(doc(ownerDb(), "oauthStates/nonce-2"), { uid: OWNER }));
   });
+
+  it("owner can't read or write rateLimits, even their own bucket", async () => {
+    const db = ownerDb();
+    await assertFails(getDoc(doc(db, `rateLimits/os_${OWNER}`)));
+    await assertFails(getDocs(collection(db, "rateLimits")));
+    await assertFails(setDoc(doc(db, `rateLimits/os_${OWNER}`), { tokens: 1000, lastRefillMs: 0 }));
+  });
 });
 
 describe("projects", () => {
