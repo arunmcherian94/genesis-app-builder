@@ -19,6 +19,14 @@ const DEFAULT_GENERATION_IDLE_TIMEOUT_MS = 45_000
 const DEFAULT_GENERATION_RECORD_GRACE_MS = 5_000
 // Chat messages (and generation records) shown in the workspace, newest first.
 const DEFAULT_CHAT_HISTORY_LIMIT = 20
+// The preview waits this long after the last change to the saved files (or the pass version)
+// before it applies them, so one burst of listener updates becomes one sandbox update.
+const DEFAULT_PREVIEW_UPDATE_DEBOUNCE_MS = 600
+// The preview shows "session expired" this long before the pass's expiresAt, so the app's calls
+// never fail right at the edge.
+const DEFAULT_PREVIEW_PASS_EXPIRY_MARGIN_MS = 30_000
+// Snapshots listed in the Snapshots sheet, newest first.
+const DEFAULT_SNAPSHOT_LIST_LIMIT = 20
 
 function positiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw)
@@ -53,6 +61,21 @@ export const generationRecordGraceMs: number = positiveInt(
 export const chatHistoryLimit: number = positiveInt(
   import.meta.env.VITE_CHAT_HISTORY_LIMIT,
   DEFAULT_CHAT_HISTORY_LIMIT,
+)
+
+export const previewUpdateDebounceMs: number = positiveInt(
+  import.meta.env.VITE_PREVIEW_UPDATE_DEBOUNCE_MS,
+  DEFAULT_PREVIEW_UPDATE_DEBOUNCE_MS,
+)
+
+export const previewPassExpiryMarginMs: number = positiveInt(
+  import.meta.env.VITE_PREVIEW_PASS_EXPIRY_MARGIN_MS,
+  DEFAULT_PREVIEW_PASS_EXPIRY_MARGIN_MS,
+)
+
+export const snapshotListLimit: number = positiveInt(
+  import.meta.env.VITE_SNAPSHOT_LIST_LIMIT,
+  DEFAULT_SNAPSHOT_LIST_LIMIT,
 )
 
 // Starter prompts offered in the prompt box while a project has no files.
