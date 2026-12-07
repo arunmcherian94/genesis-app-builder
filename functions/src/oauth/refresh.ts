@@ -198,24 +198,29 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
     });
   }
 
-  /** Writes a successful refresh. Returns false if the stored token moved on (not written). */
-  async function saveRefreshed(uid: string, locationId: string, lockId: string, spent: string, fresh: TokenSet): Promise<boolean> {
+  /**
+   * Writes a successful refresh. Returns the scopes now stored, or null if the
+   * stored token moved on (not written). A refresh response without `scope`
+   * (parsed as []) keeps the stored scopes instead of wiping them.
+   */
+  async function saveRefreshed(uid: string, locationId: string, lockId: string, spent: string, fresh: TokenSet): Promise<string[] | null> {
     const ref = db.collection("hlConnections").doc(connectionId(uid, locationId));
     return db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      if (!snap.exists) return false;
+      if (!snap.exists) return null;
       const c = snap.data() as ConnectionDoc;
-      if (c.refreshToken !== spent) return false;
+      if (c.refreshToken !== spent) return null;
+      const scopes = fresh.scopes.length > 0 ? fresh.scopes : scopesOf(c);
       tx.update(ref, {
         accessToken: fresh.accessToken,
         refreshToken: fresh.refreshToken,
         expiresAt: Timestamp.fromMillis(now() + fresh.expiresIn * 1000),
-        scopes: fresh.scopes,
+        scopes,
         updatedAt: FieldValue.serverTimestamp(),
         // Clear the lock only if it is still ours; another holder clears its own.
         ...(c.refreshLockId === lockId ? { refreshLockUntil: null, refreshLockId: null } : {}),
       });
-      return true;
+      return scopes;
     });
   }
 
@@ -290,9 +295,9 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
       throw new TokenError("upstream", "HighLevel token refresh failed");
     }
 
-    const saved = await saveRefreshed(uid, locationId, lockId, spent, fresh);
-    logLine(saved ? "refreshed" : "refreshed_superseded");
-    return { accessToken: fresh.accessToken, scopes: fresh.scopes };
+    const savedScopes = await saveRefreshed(uid, locationId, lockId, spent, fresh);
+    logLine(savedScopes ? "refreshed" : "refreshed_superseded");
+    return { accessToken: fresh.accessToken, scopes: savedScopes ?? fresh.scopes };
   }
 
   async function getAccess(uid: string, locationId: string, requestId: string): Promise<AccessGrant> {

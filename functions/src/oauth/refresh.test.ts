@@ -348,6 +348,16 @@ describe("getAccess", () => {
     });
   });
 
+  it("refresh without scope keeps the stored scopes", async () => {
+    await seed({ scopes: ["contacts.readonly", "calendars.readonly"] });
+    const refresh = vi.fn<RefreshFn>().mockResolvedValue({ ...freshTokens(), scopes: [] });
+    await expect(provider(refresh).getAccess(uid, LOC, REQ)).resolves.toEqual({
+      accessToken: "access-new-1",
+      scopes: ["contacts.readonly", "calendars.readonly"],
+    });
+    expect((await connRef().get()).data()?.scopes).toEqual(["contacts.readonly", "calendars.readonly"]);
+  });
+
   it("treats missing or malformed stored scopes as none", async () => {
     await seed({ expiresAt: Timestamp.fromMillis(clock + HOUR), scopes: "contacts.readonly" });
     await expect(provider(vi.fn<RefreshFn>()).getAccess(uid, LOC, REQ)).resolves.toEqual({
