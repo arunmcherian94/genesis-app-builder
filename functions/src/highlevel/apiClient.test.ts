@@ -191,6 +191,11 @@ describe("callOperation", () => {
     expect(notJson).toEqual({ ok: false, error: { kind: "invalid_response", hlStatus: 200, attempts: 1 } });
   });
 
+  it("a list with a non-object item is invalid_response", async () => {
+    const result = await call(op("contacts", "search"), {}, deps(recorded(() => json(200, { contacts: [{ id: "c1" }, "oops"] }))));
+    expect(result).toEqual({ ok: false, error: { kind: "invalid_response", hlStatus: 200, attempts: 1 } });
+  });
+
   it("5xx is retried then succeeds", async () => {
     const fetch = recorded(
       () => json(502, { message: "bad gateway" }),

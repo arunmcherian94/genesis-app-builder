@@ -279,7 +279,8 @@ function normaliseItem(itemPath: readonly string[], json: unknown): ItemData | u
 
 function normaliseList(op: ListOperationSpec, params: Record<string, unknown>, json: unknown): ListData | undefined {
   const items = at(json, op.itemsPath);
-  if (!Array.isArray(items)) return undefined;
+  // Every item an object: the generated app reads fields off each one.
+  if (!Array.isArray(items) || !items.every(isObject)) return undefined;
   return { items, nextCursor: nextCursor(op, params, json, items) };
 }
 
