@@ -123,6 +123,12 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ GENERATION_LOCK_TTL_SECONDS: "540" })).not.toThrow();
   });
 
+  it("requires the JSON body limit to fit a file at the size cap", () => {
+    expect(() => loadConfig({ JSON_BODY_LIMIT_BYTES: "79999" })).toThrow("JSON_BODY_LIMIT_BYTES");
+    expect(() => loadConfig({ JSON_BODY_LIMIT_BYTES: "80000" })).not.toThrow();
+    expect(() => loadConfig({})).not.toThrow();
+  });
+
   it("rejects an invalid timeout", () => {
     for (const value of ["0", "-5", "1.5", "abc"]) {
       expect(() => loadConfig({ FUNCTION_TIMEOUT_SECONDS: value })).toThrow(
