@@ -4,6 +4,7 @@ import {
   DEFAULTS,
   MAX_FUNCTION_INSTANCES,
   MAX_JSON_BODY_LIMIT_BYTES,
+  MAX_PROJECTS_LIST_LIMIT,
   loadConfig,
 } from "./config.js";
 
@@ -16,6 +17,7 @@ describe("loadConfig", () => {
       maxInstances: 10,
       jsonBodyLimitBytes: 102400,
       appBaseUrl: DEFAULTS.appBaseUrl,
+      projectsListLimit: 100,
       highLevel: { ...DEFAULTS.highLevel, scopes: [...DEFAULTS.highLevel.scopes] },
     });
   });
@@ -137,5 +139,22 @@ describe("loadConfig", () => {
     expect(() =>
       loadConfig({ JSON_BODY_LIMIT_BYTES: String(MAX_JSON_BODY_LIMIT_BYTES + 1) }),
     ).toThrow(`JSON_BODY_LIMIT_BYTES must be at most ${MAX_JSON_BODY_LIMIT_BYTES}`);
+  });
+
+  it("projects list limit default and bounds", () => {
+    expect(loadConfig({}).projectsListLimit).toBe(100);
+    expect(loadConfig({ PROJECTS_LIST_LIMIT: " " }).projectsListLimit).toBe(100);
+    expect(loadConfig({ PROJECTS_LIST_LIMIT: "1" }).projectsListLimit).toBe(1);
+    expect(loadConfig({ PROJECTS_LIST_LIMIT: String(MAX_PROJECTS_LIST_LIMIT) }).projectsListLimit).toBe(
+      MAX_PROJECTS_LIST_LIMIT,
+    );
+    for (const value of ["0", "-1", "2.5", "many"]) {
+      expect(() => loadConfig({ PROJECTS_LIST_LIMIT: value })).toThrow(
+        "PROJECTS_LIST_LIMIT must be a positive integer",
+      );
+    }
+    expect(() => loadConfig({ PROJECTS_LIST_LIMIT: String(MAX_PROJECTS_LIST_LIMIT + 1) })).toThrow(
+      `PROJECTS_LIST_LIMIT must be at most ${MAX_PROJECTS_LIST_LIMIT}`,
+    );
   });
 });
