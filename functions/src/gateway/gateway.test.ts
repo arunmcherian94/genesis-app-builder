@@ -57,6 +57,8 @@ function project(id: string, overrides: Partial<ProjectRecord> = {}): ProjectRec
     locationId: "loc1",
     passVersion: 1,
     latestSnapshotId: null,
+    manifestFunctions: null,
+    hasUnsnapshottedEdits: false,
     schemaVersion: 1,
     createdAtMs: NOW,
     updatedAtMs: NOW,
