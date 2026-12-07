@@ -51,7 +51,11 @@ export function openApiValidation(options: ValidationOptions): RequestHandler[] 
     validateResponses: true,
     validateSecurity: {
       // A scheme in the spec without a handler here is a 500 (fails closed).
-      handlers: { bearerAuth: bearerAuthHandler(options.verifyIdToken) },
+      handlers: {
+        bearerAuth: bearerAuthHandler(options.verifyIdToken),
+        // Fail closed until the pass verifier lands (replaced in T4 of S5).
+        previewPass: () => Promise.resolve(false),
+      },
     },
   });
 }
