@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 
 import { functionName, OPERATIONS } from "../highlevel/spec/index.js";
 import { apiReference } from "./apiReference.js";
-import { HIGHLEVEL_HELPER_EXPORTS, highlevelModuleSource, paramsTypeName } from "./highlevelModule.js";
+import { HIGHLEVEL_HELPER_EXPORTS, HIGHLEVEL_MODULE_PATH, highlevelModuleSource, paramsTypeName } from "./highlevelModule.js";
+import { buildManifest } from "./manifest.js";
+import { checkSyntax, validateFiles } from "./validator.js";
 
 const OPTIONS = { requestTimeoutMs: 15_000 };
 const source = highlevelModuleSource(OPTIONS);
@@ -70,6 +72,24 @@ describe("highlevelModuleSource", () => {
     // getEvents needs one of three IDs: no `= {}` default, and the rule is documented.
     expect(source).toContain("async getEvents(params: CalendarsGetEventsParams)");
     expect(source).toContain("Give exactly one of calendarId, groupId, userId.");
+  });
+
+  it("passes the validator, and an app calling every function validates", () => {
+    expect(checkSyntax(HIGHLEVEL_MODULE_PATH, source)).toBeNull();
+    const resources = [...new Set(OPERATIONS.map((op) => op.resource))];
+    const calls = OPERATIONS.map((op) => `  void ${op.resource}.${op.operation}({} as never);`).join("\n");
+    const files = {
+      [HIGHLEVEL_MODULE_PATH]: source,
+      "src/main.ts": 'import { createApp } from "vue";\nimport App from "./App.vue";\ncreateApp(App).mount("#app");\n',
+      "src/App.vue": `<script setup lang="ts">\nimport { ${resources.join(", ")} } from "./lib/highlevel";\nfunction all() {\n${calls}\n}\n</script>\n<template><button @click="all">Go</button></template>\n`,
+    };
+    const result = validateFiles({
+      files,
+      changed: ["src/main.ts", "src/App.vue"],
+      limits: { maxFiles: 12, maxFileBytes: 40_000, maxProjectBytes: 150_000 },
+    });
+    expect(result).toEqual({ ok: true, failures: [], flags: [] });
+    expect(buildManifest(files).functions).toEqual(OPERATIONS.map(functionName).sort());
   });
 
   it("is deterministic and rejects a bad timeout", () => {
