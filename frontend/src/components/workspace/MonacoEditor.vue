@@ -64,14 +64,31 @@ watch(
   },
 )
 
+/**
+ * Brings the model up to `value`. Streamed tokens only add to the end, so a value that extends the
+ * current text is appended at the end: no full replace, so no re-tokenising the whole file and no
+ * undo-history reset. (`applyEdits` keeps the append itself out of the undo history; the editor is
+ * read-only while streaming.) Anything else replaces the text.
+ */
+function syncModel(model: monaco.editor.ITextModel, value: string) {
+  const current = model.getValue()
+  if (current === value) return // e.g. the user's own typing, already in the model
+  if (value.startsWith(current)) {
+    const line = model.getLineCount()
+    const column = model.getLineMaxColumn(line)
+    model.applyEdits([
+      { range: new monaco.Range(line, column, line, column), text: value.slice(current.length) },
+    ])
+  } else {
+    model.setValue(value)
+  }
+}
+
 watch(
   () => props.value,
   (value) => {
     const model = editor.value?.getModel()
-    // Only touch the model when the text differs, so the cursor does not jump while typing.
-    if (model && model.getValue() !== value) {
-      model.setValue(value)
-    }
+    if (model) syncModel(model, value)
     if (props.following) revealEnd()
   },
 )
