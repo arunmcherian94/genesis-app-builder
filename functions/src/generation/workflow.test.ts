@@ -189,6 +189,7 @@ function fakeRepo(opts: { saveError?: Error; createRunError?: Error } = {}) {
   const released: string[] = [];
   const repo: GenerationRepo = {
     claimRun: async () => ({ ok: true }),
+    peekLock: async () => false,
     releaseLock: async (_uid, generationId) => {
       order.push("releaseLock");
       released.push(generationId);

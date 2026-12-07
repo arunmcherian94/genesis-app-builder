@@ -45,6 +45,16 @@ async function quotaCount(atMs = NOW): Promise<number | undefined> {
   return (await db.doc(`quotas/${quotaDocId(uid, atMs)}`).get()).get("count") as number | undefined;
 }
 
+describe("peekLock", () => {
+  it("is true for a live lock, false for none or an expired one", async () => {
+    expect(await repo.peekLock(uid)).toBe(false);
+    await claim("g1");
+    expect(await repo.peekLock(uid)).toBe(true);
+    nowMs = NOW + 600_001;
+    expect(await repo.peekLock(uid)).toBe(false);
+  });
+});
+
 describe("claimRun", () => {
   it("writes the lock and counts the run", async () => {
     expect(await claim("g1")).toEqual({ ok: true });

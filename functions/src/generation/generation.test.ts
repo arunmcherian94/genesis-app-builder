@@ -137,6 +137,7 @@ function setup(opts: SetupOptions = {}) {
   let ids = 0;
   const repo: GenerationRepo = {
     claimRun,
+    peekLock: async (uid) => locks.has(uid),
     releaseLock: async (uid, generationId) => {
       if (locks.get(uid) !== generationId) return false;
       locks.delete(uid);
@@ -341,6 +342,22 @@ describe("POST /v1/projects/{projectId}/generations: before the stream (AC2, AC3
     // The lock was released at the end: a third request runs.
     const third = await post(app, { prompt: LOOM_PROMPT });
     expect(third.status).toBe(200);
+  });
+
+  it("a 409 for a live lock does not consume the hourly token", async () => {
+    let open: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const llm = scriptedLlm({ gate });
+    const { app, take } = setup({ llm });
+    const first = post(app, { prompt: LOOM_PROMPT }).then((r) => r);
+    await vi.waitFor(() => expect(llm.started).toHaveBeenCalled());
+    expect(take).toHaveBeenCalledTimes(1);
+    expect((await post(app, { prompt: LOOM_PROMPT })).status).toBe(409);
+    expect(take).toHaveBeenCalledTimes(1);
+    open();
+    await first;
   });
 });
 

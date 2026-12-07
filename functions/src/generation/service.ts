@@ -203,6 +203,12 @@ export async function prepareGeneration(ctx: GenerationContext, input: PrepareIn
     return { ok: false, kind, subAccount: location?.name ?? locationId };
   }
 
+  // Refuse a second run before it spends an hourly token; claimRun below stays authoritative.
+  if (await deps.repo.peekLock(input.uid)) {
+    logger.warn("generation", { ...base, outcome: "generation-in-progress", early: true });
+    return { ok: false, kind: "in_progress" };
+  }
+
   const decision = await deps.rateLimiter.take(generationUserKey(input.uid), hourlyLimit(cfg.rateLimitPerHour));
   if (!decision.allowed) {
     logger.warn("generation", { ...base, outcome: "rate_limited", limit: "hourly" });

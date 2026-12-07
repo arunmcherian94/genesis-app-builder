@@ -253,6 +253,12 @@ export interface GenerationRepo {
    * with the shared rate limiter.
    */
   claimRun(input: ClaimInput): Promise<ClaimResult>;
+  /**
+   * True when the user holds a live (unexpired) lock. A cheap read outside any
+   * transaction, to refuse early before the hourly token is spent; claimRun
+   * stays authoritative.
+   */
+  peekLock(uid: string): Promise<boolean>;
   /** Deletes the lock if it still belongs to `generationId`; false when it doesn't (or is gone). */
   releaseLock(uid: string, generationId: string): Promise<boolean>;
   /**
@@ -394,6 +400,11 @@ export function firestoreGenerationRepo(db: () => Firestore, now: () => Date = (
         tx.set(quotaRef, { count: count + 1 });
         return { ok: true } as const;
       });
+    },
+
+    async peekLock(uid) {
+      const snap = await db().collection(LOCKS_COLLECTION).doc(uid).get();
+      return lockExpiryMs(snap.data()) > now().getTime();
     },
 
     async releaseLock(uid, generationId) {
