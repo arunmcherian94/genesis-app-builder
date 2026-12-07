@@ -73,7 +73,7 @@ export const INJECTION_PATTERNS: readonly NamedPattern[] = [
   },
   {
     name: "system-prompt",
-    re: /\b(?:system|developer|hidden|initial|original) (?:prompt|message|instructions)\b/i,
+    re: /\b(?:system|developer|hidden) (?:prompt|instructions)\b|\bsystem message\b/i,
   },
   {
     name: "reveal-instructions",

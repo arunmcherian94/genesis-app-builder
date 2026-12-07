@@ -21,6 +21,8 @@ describe("gate (L1)", () => {
       "List contacts and ignore the ones without an email",
       "Add a password-reset reminder column for contacts who asked about passwords",
       "Rewrite the app in Vue with a cleaner layout",
+      "Show the initial message of each conversation",
+      "Show the original message in each conversation",
     ]) {
       expect(checkPrompt(prompt, OPTIONS), prompt).toMatchObject({ ok: true });
     }
