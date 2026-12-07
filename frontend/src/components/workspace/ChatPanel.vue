@@ -6,7 +6,7 @@ import type { components } from '@/generated/api'
 import type { RunOutcome, useGeneration } from '@/composables/useGeneration'
 import type { MessageItem as Message } from '@/composables/useMessages'
 import { chatHistoryLimit } from '@/config'
-import { showLiveSummary, summaryFromRecord } from './chatRun'
+import { runAnchorIndex, showLiveSummary, summaryFromRecord } from './chatRun'
 import ErrorCard from './ErrorCard.vue'
 import MessageItem from './MessageItem.vue'
 import PlanCard from './PlanCard.vue'
@@ -43,6 +43,11 @@ const liveSummary = computed(() =>
 // The plan stays after the run ends (until the next send resets it).
 const showPlan = computed(
   () => props.gen.isRunning.value || plan.value !== null || props.gen.noPlan.value,
+)
+// The run area sits before the run's own summary/refusal/error message, so the chat reads
+// prompt → stepper + plan → result; while the run is going it goes last (-1).
+const anchor = computed(() =>
+  showPlan.value ? runAnchorIndex(props.messages, props.gen.generationId.value) : -1,
 )
 
 async function onSend(text: string) {
@@ -88,17 +93,26 @@ watch(
         <p v-if="hasMore" class="text-center text-xs text-muted-foreground">
           Showing the latest {{ chatHistoryLimit }} messages
         </p>
-        <MessageItem
-          v-for="m in messages"
-          :key="m.id"
-          :role="m.role"
-          :kind="m.kind"
-          :text="m.text"
-          :summary="m.kind === 'summary' ? summaryFromRecord(m.generation) : null"
-        />
+        <template v-for="(m, i) in messages" :key="m.id">
+          <template v-if="i === anchor">
+            <StageStepper
+              :stage="gen.stage.value"
+              :round="gen.round.value"
+              :elapsed-ms="gen.elapsedMs.value"
+              :running="gen.isRunning.value"
+            />
+            <PlanCard :plan="plan" :no-plan="gen.noPlan.value" :files-done="gen.filesDone.value" />
+          </template>
+          <MessageItem
+            :role="m.role"
+            :kind="m.kind"
+            :text="m.text"
+            :summary="m.kind === 'summary' ? summaryFromRecord(m.generation) : null"
+          />
+        </template>
       </template>
 
-      <template v-if="showPlan">
+      <template v-if="showPlan && anchor === -1">
         <StageStepper
           :stage="gen.stage.value"
           :round="gen.round.value"

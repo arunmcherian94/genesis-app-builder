@@ -62,3 +62,25 @@ export function tabsToKeepAfterRun(outcome: DeepReadonly<RunOutcome>): string[] 
   if (outcome.kind !== 'done') return []
   return outcome.event.changedFiles.filter((f) => f.change !== 'deleted').map((f) => f.path)
 }
+
+/**
+ * Where the run area (stepper + plan card) sits in the chat: just before the first assistant
+ * message of that run (its summary, refusal or error), so the chat reads prompt → plan → result.
+ * -1 when the run has no assistant message yet (it is still going): the run area goes last.
+ */
+export function runAnchorIndex(
+  messages: readonly Pick<MessageItem, 'role' | 'generationId'>[],
+  generationId: string | null,
+): number {
+  if (generationId === null) return -1
+  return messages.findIndex((m) => m.role === 'assistant' && m.generationId === generationId)
+}
+
+/**
+ * A plan file entry is written as `path` or `path: what it does`. A valid path has no spaces or
+ * colons, so the path is everything before the first one. Used to tick the entry on `file_end`.
+ */
+export function splitPlanFile(entry: string): { path: string; note: string } {
+  const match = /^([^\s:]+)[\s:]*(.*)$/.exec(entry.trim())
+  return match ? { path: match[1] ?? '', note: match[2] ?? '' } : { path: entry, note: '' }
+}

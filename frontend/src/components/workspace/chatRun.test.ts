@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { GenerationRecord, RunOutcome } from '@/composables/useGeneration'
 import {
   retryButtonState,
+  runAnchorIndex,
   showLiveSummary,
+  splitPlanFile,
   summaryFromRecord,
   tabsToKeepAfterRun,
   UNSAVED_HINT,
@@ -108,5 +110,38 @@ describe('tabsToKeepAfterRun', () => {
   it('keeps nothing after a refusal or an error', () => {
     expect(tabsToKeepAfterRun({ kind: 'refused', reason: null, examplePrompt: null })).toEqual([])
     expect(tabsToKeepAfterRun({ kind: 'error', problem: { title: 't', status: 500 } })).toEqual([])
+  })
+})
+
+describe('runAnchorIndex', () => {
+  const msgs = [
+    { role: 'user' as const, generationId: 'g1' },
+    { role: 'assistant' as const, generationId: 'g1' },
+    { role: 'user' as const, generationId: 'g2' },
+    { role: 'assistant' as const, generationId: 'g2' },
+  ]
+
+  it('puts the run area before the run’s summary, not after it', () => {
+    expect(runAnchorIndex(msgs, 'g2')).toBe(3)
+    expect(runAnchorIndex(msgs, 'g1')).toBe(1)
+  })
+
+  it('goes last while the run has no assistant message yet', () => {
+    expect(runAnchorIndex(msgs.slice(0, 3), 'g2')).toBe(-1)
+    expect(runAnchorIndex(msgs, null)).toBe(-1)
+  })
+})
+
+describe('splitPlanFile', () => {
+  it('takes the path before a colon note', () => {
+    expect(splitPlanFile('src/main.ts: mounts the app')).toEqual({
+      path: 'src/main.ts',
+      note: 'mounts the app',
+    })
+  })
+
+  it('takes the path before a space or dash note, or the whole entry', () => {
+    expect(splitPlanFile('src/App.vue - layout').path).toBe('src/App.vue')
+    expect(splitPlanFile('src/styles.css')).toEqual({ path: 'src/styles.css', note: '' })
   })
 })

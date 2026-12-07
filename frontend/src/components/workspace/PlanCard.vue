@@ -2,6 +2,7 @@
 import { CheckIcon, CircleIcon } from '@lucide/vue'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { components } from '@/generated/api'
+import { splitPlanFile } from './chatRun'
 
 defineProps<{
   plan: components['schemas']['GenerationPlan'] | null
@@ -27,10 +28,23 @@ defineProps<{
         <section v-if="plan.files.length">
           <h3 class="mb-1 text-xs font-medium text-muted-foreground">Files</h3>
           <ul class="space-y-0.5">
-            <li v-for="(f, i) in plan.files" :key="`${i}:${f}`" class="flex items-center gap-1.5">
-              <CheckIcon v-if="filesDone.has(f)" class="size-3.5 text-primary" aria-label="Done" />
-              <CircleIcon v-else class="size-3.5 text-muted-foreground/50" aria-hidden="true" />
-              <span class="font-mono text-xs">{{ f }}</span>
+            <li v-for="(f, i) in plan.files" :key="`${i}:${f}`" class="flex items-start gap-1.5">
+              <CheckIcon
+                v-if="filesDone.has(splitPlanFile(f).path)"
+                class="mt-0.5 size-3.5 shrink-0 text-primary"
+                aria-label="Done"
+              />
+              <CircleIcon
+                v-else
+                class="mt-0.5 size-3.5 shrink-0 text-muted-foreground/50"
+                aria-hidden="true"
+              />
+              <span>
+                <span class="font-mono text-xs">{{ splitPlanFile(f).path }}</span>
+                <span v-if="splitPlanFile(f).note" class="text-muted-foreground">
+                  {{ splitPlanFile(f).note }}</span
+                >
+              </span>
             </li>
           </ul>
         </section>
