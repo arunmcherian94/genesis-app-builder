@@ -6,17 +6,54 @@ import { defineSecret } from "firebase-functions/params";
 
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { firestoreGatewayRepo } from "./gateway/repo.js";
+import { refreshToken } from "./highlevel/oauthClient.js";
 import { firestore, verifyFirebaseIdToken } from "./lib/firebase.js";
+import { firestoreRateLimiter } from "./lib/tokenBucket.js";
+import { createTokenProvider, type TokenProvider } from "./oauth/refresh.js";
 import { firestoreOAuthRepo } from "./oauth/repo.js";
 import { firestoreProjectsRepo } from "./projects/repo.js";
 
 const config = loadConfig();
+
+// Token buckets in rateLimits/{key}, shared by every rate-limited route.
+const rateLimiter = firestoreRateLimiter(firestore);
 
 // Secret Manager (deployed) or functions/.secret.local (emulator). Bound to
 // `api` below so the runtime injects them; values are read per request, since
 // they do not exist at deploy-analysis time.
 const hlClientId = defineSecret("HL_CLIENT_ID");
 const hlClientSecret = defineSecret("HL_CLIENT_SECRET");
+// Signs preview passes (HS256, at least 32 bytes).
+const passSigningSecret = defineSecret("PASS_SIGNING_SECRET");
+
+const projectsRepo = firestoreProjectsRepo(firestore);
+
+// HighLevel access tokens with single-flight refresh. Built on first use:
+// it needs the Firestore client, which must not initialise at import.
+let tokenProvider: TokenProvider | undefined;
+function tokens(): TokenProvider {
+  tokenProvider ??= createTokenProvider({
+    db: firestore(),
+    refresh: (token) =>
+      refreshToken(
+        token,
+        {
+          clientId: hlClientId.value(),
+          clientSecret: hlClientSecret.value(),
+          redirectUri: config.highLevel.redirectUri,
+        },
+        {
+          tokenUrl: config.highLevel.tokenUrl,
+          apiVersion: config.highLevel.apiVersion,
+          timeoutMs: config.highLevel.requestTimeoutMs,
+        },
+      ),
+    skewSeconds: config.highLevel.tokenRefreshSkewSeconds,
+    lockSeconds: config.highLevel.refreshLockSeconds,
+  });
+  return tokenProvider;
+}
 
 // Applies to every function in this codebase (must run before they are defined).
 setGlobalOptions({
@@ -27,7 +64,7 @@ setGlobalOptions({
 });
 
 export const api = onRequest(
-  { secrets: [hlClientId, hlClientSecret] },
+  { secrets: [hlClientId, hlClientSecret, passSigningSecret] },
   createApp(config, {
     verifyIdToken: verifyFirebaseIdToken,
     oauth: {
@@ -36,7 +73,15 @@ export const api = onRequest(
         clientId: hlClientId.value(),
         clientSecret: hlClientSecret.value(),
       }),
+      rateLimiter,
     },
-    projects: { repo: firestoreProjectsRepo(firestore) },
+    projects: { repo: projectsRepo },
+    gateway: {
+      projects: projectsRepo,
+      repo: firestoreGatewayRepo(firestore),
+      tokens: { getAccess: (uid, locationId, requestId) => tokens().getAccess(uid, locationId, requestId) },
+      rateLimiter,
+      passSecret: () => passSigningSecret.value(),
+    },
   }),
 );

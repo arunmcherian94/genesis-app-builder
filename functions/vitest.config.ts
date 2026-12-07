@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 // Tests that need the Firestore emulator run with `npm run test:rules`
 // (see vitest.emulator.config.ts).
 export const emulatorTests = [
+  "src/lib/tokenBucket.emulator.test.ts",
   "src/oauth/refresh.test.ts",
   "src/oauth/repo.test.ts",
   "src/projects/repo.test.ts",

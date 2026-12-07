@@ -7,6 +7,7 @@ import * as OpenApiValidator from "express-openapi-validator";
 import type { RequestHandler } from "express";
 import { parse } from "yaml";
 
+import { previewPassHandler, type PassHandlerOptions } from "../gateway/pass.js";
 import { bearerAuthHandler, type VerifyIdToken } from "./auth.js";
 
 // The package does not export its options type from the entry point.
@@ -31,6 +32,11 @@ export function loadApiSpec(specPath: string): ApiSpec {
 export interface ValidationOptions {
   specPath: string;
   verifyIdToken: VerifyIdToken;
+  /**
+   * Verifies preview passes for the gateway. Absent when the gateway isn't
+   * mounted (tests that don't exercise it): every pass is then refused (401).
+   */
+  previewPass?: PassHandlerOptions;
 }
 
 export function openApiValidation(options: ValidationOptions): RequestHandler[] {
@@ -51,7 +57,11 @@ export function openApiValidation(options: ValidationOptions): RequestHandler[] 
     validateResponses: true,
     validateSecurity: {
       // A scheme in the spec without a handler here is a 500 (fails closed).
-      handlers: { bearerAuth: bearerAuthHandler(options.verifyIdToken) },
+      handlers: {
+        bearerAuth: bearerAuthHandler(options.verifyIdToken),
+        // Without the gateway's options, fail closed.
+        previewPass: options.previewPass ? previewPassHandler(options.previewPass) : () => Promise.resolve(false),
+      },
     },
   });
 }

@@ -18,6 +18,9 @@ describe("loadConfig", () => {
       jsonBodyLimitBytes: 102400,
       appBaseUrl: DEFAULTS.appBaseUrl,
       projectsListLimit: 100,
+      previewPassTtlSeconds: 3600,
+      gateway: DEFAULTS.gateway,
+      oauthStartRateLimit: DEFAULTS.oauthStartRateLimit,
       highLevel: { ...DEFAULTS.highLevel, scopes: [...DEFAULTS.highLevel.scopes] },
     });
   });
@@ -156,5 +159,39 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ PROJECTS_LIST_LIMIT: String(MAX_PROJECTS_LIST_LIMIT + 1) })).toThrow(
       `PROJECTS_LIST_LIMIT must be at most ${MAX_PROJECTS_LIST_LIMIT}`,
     );
+  });
+
+  it("preview pass lifetime defaults to an hour and is capped there", () => {
+    expect(loadConfig({ PREVIEW_PASS_TTL_SECONDS: "600" }).previewPassTtlSeconds).toBe(600);
+    expect(() => loadConfig({ PREVIEW_PASS_TTL_SECONDS: "3601" })).toThrow(/at most 3600/);
+  });
+
+  it("reads the gateway and rate limit settings, with bounds", () => {
+    const config = loadConfig({
+      GATEWAY_RATE_LIMIT_PER_MINUTE: "3",
+      GATEWAY_RATE_LIMIT_BURST: "2",
+      GATEWAY_DEADLINE_MS: "5000",
+      HL_READ_RETRY_MAX_ATTEMPTS: "2",
+      HL_READ_RETRY_BASE_DELAY_MS: "100",
+      HL_READ_RETRY_MAX_DELAY_MS: "800",
+      BREAKER_FAILURE_THRESHOLD: "4",
+      BREAKER_COOLDOWN_SECONDS: "10",
+      OAUTH_START_RATE_LIMIT_PER_MINUTE: "6",
+      OAUTH_START_RATE_LIMIT_BURST: "1",
+    });
+    expect(config.gateway).toEqual({
+      rateLimit: { perMinute: 3, burst: 2 },
+      deadlineMs: 5000,
+      readRetryMaxAttempts: 2,
+      readRetryBaseDelayMs: 100,
+      readRetryMaxDelayMs: 800,
+      breakerFailureThreshold: 4,
+      breakerCooldownSeconds: 10,
+    });
+    expect(config.oauthStartRateLimit).toEqual({ perMinute: 6, burst: 1 });
+    expect(() => loadConfig({ GATEWAY_DEADLINE_MS: "30001" })).toThrow(/at most 30000/);
+    expect(() => loadConfig({ HL_READ_RETRY_MAX_ATTEMPTS: "6" })).toThrow(/at most 5/);
+    expect(() => loadConfig({ GATEWAY_RATE_LIMIT_BURST: "0" })).toThrow(/positive integer/);
+    expect(() => loadConfig({ HL_READ_RETRY_MAX_DELAY_MS: "30001" })).toThrow(/at most 30000/);
   });
 });

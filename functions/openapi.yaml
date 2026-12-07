@@ -9,7 +9,8 @@ info:
 
     Errors are RFC 9457 Problem Details (`application/problem+json`). The `type` of a
     problem is an identifier URI under `https://genesis-app-builder-989e5.web.app/problems/`
-    (`unauthenticated`, `not-found`, `method-not-allowed`, `validation-failed`,
+    (`unauthenticated`, `forbidden`, `not-found`, `method-not-allowed`, `validation-failed`,
+    `rate-limited`, `hl-not-connected`, `hl-reconnect-required`, `hl-upstream-error`,
     `bad-request`, `internal`). The URIs are identifiers only; no page is served there.
     Every problem carries a `requestId` that matches the `X-Request-Id` response header.
     Any other client error (for example 413 or 415) is a problem with type `about:blank`
@@ -78,6 +79,7 @@ paths:
       description: |
         Returns HighLevel's authorize URL with a random, single-use `state` for the caller.
         The browser then navigates to it; HighLevel redirects back to `/v1/oauth/callback`.
+        Rate-limited per user (a token bucket); over the limit is `429` with `Retry-After`.
       responses:
         "200":
           description: The URL to send the browser to.
@@ -94,6 +96,8 @@ paths:
           $ref: "#/components/responses/MethodNotAllowed"
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "4XX":
           $ref: "#/components/responses/ClientError"
         "500":
@@ -300,6 +304,107 @@ paths:
           $ref: "#/components/responses/ClientError"
         "500":
           $ref: "#/components/responses/Internal"
+  /v1/projects/{projectId}/preview-pass:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      operationId: createPreviewPass
+      summary: Issue a preview pass for a project
+      description: |
+        Issues a short-lived pass the project's generated app sends to the gateway
+        (`POST /v1/gateway/{resource}/{operation}`). It is bound to this project, its
+        sub-account and a list of allowed functions. A project that is missing, deleted or
+        not the caller's is 404; a project whose sub-account is not connected is 409
+        (`hl-not-connected`).
+      responses:
+        "200":
+          description: The pass.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewPass"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /v1/gateway/{resource}/{operation}:
+    parameters:
+      - name: resource
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[a-z][A-Za-z]{0,39}$"
+      - name: operation
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[a-z][A-Za-z]{0,39}$"
+    post:
+      operationId: callGateway
+      summary: Call a HighLevel read operation with a preview pass
+      description: |
+        The only way a generated app reaches HighLevel. Authenticated by a preview pass, not
+        a Firebase ID token. The checks run in order: pass valid (401), function in the pass
+        (403), known operation and params valid (404 or 422), the connection holds the
+        operation's scope (409 `hl-reconnect-required`), rate limit (429), then HighLevel.
+        The body is a generic JSON object; the per-operation params schema comes from the
+        HighLevel spec files in code. The sub-account always comes from the pass.
+      security:
+        - previewPass: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: A list (`items`, `nextCursor`) or a single record (`item`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayResult"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "4XX":
+          $ref: "#/components/responses/ClientError"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     bearerAuth:
@@ -307,6 +412,13 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: A Firebase Auth ID token.
+    previewPass:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A short-lived preview pass from `POST /v1/projects/{projectId}/preview-pass`.
+        This is not the Firebase ID token.
   parameters:
     ProjectId:
       name: projectId
@@ -316,12 +428,72 @@ components:
         type: string
         pattern: "^[A-Za-z0-9]{1,64}$"
   headers:
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 0
+    RateLimitLimit:
+      description: Size of the caller's token bucket (its burst).
+      schema:
+        type: integer
+    RateLimitRemaining:
+      description: Whole tokens left in the bucket.
+      schema:
+        type: integer
+    RateLimitReset:
+      description: Seconds until the bucket is full again.
+      schema:
+        type: integer
+        minimum: 0
     XRequestId:
       description: Server-generated request ID (UUID). Also in the `requestId` of any problem body.
       schema:
         type: string
         format: uuid
   schemas:
+    PreviewPass:
+      type: object
+      additionalProperties: false
+      required: [pass, expiresAt, locationId, functions]
+      properties:
+        pass:
+          type: string
+          description: "The signed pass, sent as `Authorization: Bearer <pass>` to the gateway."
+        expiresAt:
+          type: string
+          format: date-time
+        locationId:
+          type: string
+          description: The HighLevel sub-account the pass is bound to.
+        functions:
+          type: array
+          description: Allowed gateway functions, as `resource.operation` (for example `contacts.search`).
+          items:
+            type: string
+    GatewayResult:
+      description: |
+        A list operation returns `items` and `nextCursor` (null on the last page); a get
+        operation returns `item`. Records are HighLevel's own fields.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [items, nextCursor]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+            nextCursor:
+              type: [string, "null"]
+        - type: object
+          additionalProperties: false
+          required: [item]
+          properties:
+            item:
+              type: object
+              additionalProperties: true
     Health:
       type: object
       additionalProperties: false
@@ -470,7 +642,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     Unauthenticated:
-      description: Missing, invalid or expired ID token.
+      description: Missing, invalid or expired credential (Firebase ID token, or a preview pass on the gateway).
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -501,6 +673,61 @@ components:
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: The pass is valid but does not allow this function.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: "A state the user can fix: `hl-not-connected` or `hl-reconnect-required` (sub-account or missing scope)."
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RateLimited:
+      description: Over the rate limit. Retry after `Retry-After` seconds.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimitLimit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimitRemaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimitReset"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    BadGateway:
+      description: HighLevel failed or returned an unexpected error (`hl-upstream-error`).
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServiceUnavailable:
+      description: Breaker open for this sub-account, token refresh busy or failing, or HighLevel rate-limiting it after retries; `Retry-After` says when to try again.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
       content:
         application/problem+json:
           schema:
