@@ -7,7 +7,8 @@
 // connection document, claimed in a Firestore transaction, lets exactly one
 // caller refresh; the others wait and pick up the new token.
 //
-// Flow of getAccessToken(uid, locationId, requestId):
+// Flow of getAccess(uid, locationId, requestId) (getAccessToken is the same,
+// without the scopes):
 //   1. Read hlConnections/{uid}_{locationId} (plain read; a transaction only
 //      when the lock looks claimable, re-checking everything inside it).
 //      - missing → not_connected; status needs_reconnect → reconnect_required
@@ -97,9 +98,20 @@ export interface TokenProviderOptions {
   random?: () => number;
 }
 
+/** An access token and the scopes the connection holds (the gateway's scope check). */
+export interface AccessGrant {
+  accessToken: string;
+  scopes: string[];
+}
+
 export interface TokenProvider {
   /** `requestId` goes on every log line this call writes. */
   getAccessToken(uid: string, locationId: string, requestId: string): Promise<string>;
+  /**
+   * Same as getAccessToken, plus the connection's scopes: from the stored
+   * document, or from HighLevel's response when this call refreshed.
+   */
+  getAccess(uid: string, locationId: string, requestId: string): Promise<AccessGrant>;
 }
 
 const DEFAULT_WAIT_INITIAL_MS = 100;
@@ -113,10 +125,12 @@ interface ConnectionDoc {
   status: "connected" | "needs_reconnect";
   refreshLockUntil: Timestamp | null;
   refreshLockId: string | null;
+  /** Written at connect and on every refresh; read defensively (older documents). */
+  scopes?: unknown;
 }
 
 type ClaimResult =
-  | { type: "token"; accessToken: string }
+  | { type: "token"; grant: AccessGrant }
   | { type: "claimed"; lockId: string; refreshToken: string }
   | { type: "wait" };
 
@@ -126,6 +140,11 @@ function errorKind(err: unknown): string | undefined {
     return typeof kind === "string" ? kind : undefined;
   }
   return undefined;
+}
+
+/** The stored scopes, keeping only strings; none when the field is missing or malformed. */
+function scopesOf(c: ConnectionDoc): string[] {
+  return Array.isArray(c.scopes) ? c.scopes.filter((s): s is string => typeof s === "string") : [];
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -161,12 +180,12 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
     // need no transaction, which keeps waiters from contending with the
     // holder's write. Only a possible claim runs a transaction (and re-checks).
     const pre = checkConnection(await ref.get());
-    if (isValid(pre)) return { type: "token", accessToken: pre.accessToken };
+    if (isValid(pre)) return { type: "token", grant: { accessToken: pre.accessToken, scopes: scopesOf(pre) } };
     if (!lockFree(pre)) return { type: "wait" };
 
     return db.runTransaction(async (tx) => {
       const c = checkConnection(await tx.get(ref));
-      if (isValid(c)) return { type: "token", accessToken: c.accessToken };
+      if (isValid(c)) return { type: "token", grant: { accessToken: c.accessToken, scopes: scopesOf(c) } };
       if (!lockFree(c)) return { type: "wait" };
 
       // The closure may re-run on contention; the last run's id is the one committed.
@@ -232,14 +251,14 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
     });
   }
 
-  /** Refreshes as the lock holder. Returns the token, or null to re-read (rotated elsewhere). */
+  /** Refreshes as the lock holder. Returns the new grant, or null to re-read (rotated elsewhere). */
   async function refreshAsHolder(
     requestId: string,
     uid: string,
     locationId: string,
     lockId: string,
     spent: string,
-  ): Promise<string | null> {
+  ): Promise<AccessGrant | null> {
     const started = now();
     const logLine = (outcome: string, extra: Record<string, unknown> = {}): void =>
       logger.info("hl.refresh", { requestId, uid, locationId, outcome, latencyMs: now() - started, ...extra });
@@ -273,18 +292,18 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
 
     const saved = await saveRefreshed(uid, locationId, lockId, spent, fresh);
     logLine(saved ? "refreshed" : "refreshed_superseded");
-    return fresh.accessToken;
+    return { accessToken: fresh.accessToken, scopes: fresh.scopes };
   }
 
-  async function getAccessToken(uid: string, locationId: string, requestId: string): Promise<string> {
+  async function getAccess(uid: string, locationId: string, requestId: string): Promise<AccessGrant> {
     const deadline = now() + lockSeconds * 1000;
     let wait = waitInitialMs;
     for (;;) {
       const result = await claim(uid, locationId);
-      if (result.type === "token") return result.accessToken;
+      if (result.type === "token") return result.grant;
       if (result.type === "claimed") {
-        const token = await refreshAsHolder(requestId, uid, locationId, result.lockId, result.refreshToken);
-        if (token !== null) return token;
+        const grant = await refreshAsHolder(requestId, uid, locationId, result.lockId, result.refreshToken);
+        if (grant !== null) return grant;
         continue;
       }
       if (now() >= deadline) {
@@ -298,5 +317,8 @@ export function createTokenProvider(opts: TokenProviderOptions): TokenProvider {
     }
   }
 
-  return { getAccessToken };
+  return {
+    getAccess,
+    getAccessToken: async (uid, locationId, requestId) => (await getAccess(uid, locationId, requestId)).accessToken,
+  };
 }
