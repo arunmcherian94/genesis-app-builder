@@ -246,6 +246,21 @@ describe("validateFiles", () => {
     expect(result.failures.filter((f) => f.rule === "unsafe-code").map((f) => f.path)).toEqual(["src/e.ts", "src/f.ts", "src/H.vue"]);
   });
 
+  it("unsafe-code: innerHTML, outerHTML, insertAdjacentHTML and document.write", () => {
+    const files = {
+      "src/a.ts": "el.innerHTML = html;",
+      "src/b.vue": '<template><div :innerHTML="html"></div></template>',
+      "src/c.vue": '<template><div v-bind:innerHTML="html"></div></template>',
+      "src/d.ts": "el.outerHTML = html;",
+      "src/e.ts": 'el.insertAdjacentHTML("beforeend", html);',
+      "src/f.ts": "document.write(html);",
+    };
+    const result = run(files);
+    const flagged = result.failures.filter((f) => f.rule === "unsafe-code");
+    expect(flagged.map((f) => f.path)).toEqual(Object.keys(files));
+    expect(flagged.every((f) => f.message.includes("writes raw HTML; render text with {{ }} instead."))).toBe(true);
+  });
+
   it("placeholder: TODO, ... and rest-unchanged comments", () => {
     const result = run({
       "src/p1.ts": "// TODO: fetch data\nexport {};",

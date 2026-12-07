@@ -363,6 +363,10 @@ export const RULES: readonly Rule[] = [
     { re: /\beval\s*\(/, message: "uses eval; remove it." },
     { re: /\bnew\s+Function\b/, message: "uses new Function; remove it." },
     { re: /\bv-html\b/, message: "uses v-html; render text with {{ }} instead." },
+    // innerHTML/outerHTML also covers :innerHTML, v-bind:innerHTML and `.innerHTML =`.
+    { re: /\b(?:inner|outer)HTML\b/, message: "writes raw HTML; render text with {{ }} instead." },
+    { re: /\binsertAdjacentHTML\b/, message: "writes raw HTML; render text with {{ }} instead." },
+    { re: /\bdocument\s*\.\s*write(?:ln)?\b/, message: "writes raw HTML; render text with {{ }} instead." },
   ]),
   patternRule("placeholder", isCode, [
     { re: /(?:\/\/|\/\*|<!--)\s*(?:TODO|FIXME)\b/i, message: "has a TODO comment; write the complete code." },
