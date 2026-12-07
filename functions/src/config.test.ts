@@ -21,6 +21,7 @@ describe("loadConfig", () => {
       previewPassTtlSeconds: 3600,
       gateway: DEFAULTS.gateway,
       oauthStartRateLimit: DEFAULTS.oauthStartRateLimit,
+      generation: DEFAULTS.generation,
       highLevel: { ...DEFAULTS.highLevel, scopes: [...DEFAULTS.highLevel.scopes] },
     });
   });
@@ -193,5 +194,49 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ HL_READ_RETRY_MAX_ATTEMPTS: "6" })).toThrow(/at most 5/);
     expect(() => loadConfig({ GATEWAY_RATE_LIMIT_BURST: "0" })).toThrow(/positive integer/);
     expect(() => loadConfig({ HL_READ_RETRY_MAX_DELAY_MS: "30001" })).toThrow(/at most 30000/);
+  });
+});
+
+describe("loadConfig generation group", () => {
+  it("has the documented defaults", () => {
+    const g = loadConfig({}).generation;
+    expect(g).toMatchObject({
+      modelGenerate: "claude-sonnet-5-5",
+      effort: "high",
+      promptMaxChars: 4000,
+      maxRepairs: 2,
+      maxLlmCalls: 3,
+      costCeilingUsd: 0.75,
+      timeoutMs: 360_000,
+      dailySpendCapUsd: 5,
+      lockTtlSeconds: 600,
+      maxProjectBytes: 150_000,
+    });
+    expect(g.prices["claude-haiku-5-5"]).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
+  });
+
+  it("reads overrides, including decimals and zero repairs", () => {
+    const g = loadConfig({
+      GENERATION_MODEL_GENERATE: "claude-haiku-5-5",
+      GENERATION_MODEL_REPAIR: "claude-haiku-5-5",
+      GENERATION_COST_CEILING_USD: "0.05",
+      GENERATION_MAX_REPAIRS: "0",
+      GENERATION_EFFORT: "low",
+    }).generation;
+    expect(g).toMatchObject({
+      modelGenerate: "claude-haiku-5-5",
+      modelRepair: "claude-haiku-5-5",
+      costCeilingUsd: 0.05,
+      maxRepairs: 0,
+      effort: "low",
+    });
+  });
+
+  it("rejects bad values", () => {
+    expect(() => loadConfig({ GENERATION_COST_CEILING_USD: "-1" })).toThrow(/GENERATION_COST_CEILING_USD/);
+    expect(() => loadConfig({ GENERATION_EFFORT: "max" })).toThrow(/GENERATION_EFFORT/);
+    expect(() => loadConfig({ GENERATION_MODEL_GENERATE: "unpriced-model" })).toThrow(/price/);
+    expect(() => loadConfig({ GENERATION_GENERATE_TIMEOUT_MS: "400000" })).toThrow(/must not exceed/);
+    expect(() => loadConfig({ GENERATION_TIMEOUT_MS: "999999999" })).toThrow(/at most/);
   });
 });
