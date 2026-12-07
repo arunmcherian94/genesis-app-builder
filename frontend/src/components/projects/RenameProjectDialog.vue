@@ -35,6 +35,11 @@ watch(open, (isOpen) => {
   }
 })
 
+// Esc and outside clicks must not close the dialog while the request is in flight.
+function keepOpenWhilePending(e: Event) {
+  if (pending.value) e.preventDefault()
+}
+
 async function onSubmit() {
   if (!props.project || !canSubmit.value) return
   const ok = await rename(props.project.id, {
@@ -47,7 +52,10 @@ async function onSubmit() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent>
+    <DialogContent
+      @escape-key-down="keepOpenWhilePending"
+      @interaction-outside="keepOpenWhilePending"
+    >
       <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
         <DialogHeader>
           <DialogTitle>Rename project</DialogTitle>
@@ -74,7 +82,9 @@ async function onSubmit() {
         </Alert>
 
         <DialogFooter>
-          <Button type="button" variant="outline" @click="open = false">Cancel</Button>
+          <Button type="button" variant="outline" :disabled="pending" @click="open = false">
+            Cancel
+          </Button>
           <Button type="submit" :disabled="!canSubmit">
             {{ pending ? 'Saving...' : 'Save' }}
           </Button>

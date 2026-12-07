@@ -32,7 +32,7 @@ async function onDelete() {
 
 <template>
   <AlertDialog v-model:open="open">
-    <AlertDialogContent>
+    <AlertDialogContent @escape-key-down="(e: Event) => pending && e.preventDefault()">
       <AlertDialogHeader>
         <AlertDialogTitle>Delete {{ project?.name }}?</AlertDialogTitle>
         <AlertDialogDescription>
