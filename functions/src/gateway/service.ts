@@ -108,9 +108,13 @@ export async function issuePreviewPass(
     return { ok: false, kind: "not_connected", subAccount: location?.name ?? locationId };
   }
 
-  // Every read operation until a project has a manifest (spec note a);
-  // S6 narrows this to the functions listed in the project's manifest.
-  const functions = [...READ_FUNCTIONS];
+  // Every read operation until a generation has saved a manifest (S5 spec
+  // note a); after that, only the manifest's functions (S6 AC11), kept to
+  // known read operations so a stored list can never widen the pass.
+  const functions =
+    project.manifestFunctions === null
+      ? [...READ_FUNCTIONS]
+      : READ_FUNCTIONS.filter((fn) => project.manifestFunctions?.includes(fn) === true);
   const issued = await issuePass(
     ctx.deps.passSecret(),
     { uid, projectId, locationId, functions, passVersion: project.passVersion },

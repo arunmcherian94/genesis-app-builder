@@ -231,6 +231,26 @@ describe("POST /v1/projects/{projectId}/preview-pass", () => {
     expect(JSON.stringify(s.entries)).not.toContain(res.body.pass);
   });
 
+  it("pass lists only the manifest's functions", async () => {
+    const s = setup();
+    const stored = s.projects.get("p1");
+    if (stored === undefined) throw new Error("fixture missing");
+    // An unknown or non-read name in a stored manifest never reaches the pass.
+    stored.record.manifestFunctions = ["contacts.search", "calendars.getEvents", "contacts.nothing"];
+    const res = await s.issue("p1");
+    expect(res.status).toBe(200);
+    expect(res.body.functions).toEqual(["calendars.getEvents", "contacts.search"]);
+    const claims = await verifyPass(PASS_SECRET, res.body.pass as string, NOW);
+    expect(claims?.fns).toEqual(["calendars.getEvents", "contacts.search"]);
+
+    // A function the code doesn't call is refused by the gateway.
+    expectProblem(await s.call("contacts.get", res.body.pass as string, { contactId: "c1" }), 403, "forbidden");
+
+    // A manifest with no HighLevel calls: a pass that allows nothing.
+    stored.record.manifestFunctions = [];
+    expect((await s.issue("p1")).body.functions).toEqual([]);
+  });
+
   it("pass for a needs-reconnect sub-account is 409", async () => {
     const s = setup();
     const stale = await s.issue("pStale");
