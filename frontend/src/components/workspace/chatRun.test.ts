@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerationRecord, RunOutcome } from '@/composables/useGeneration'
 import {
+  duplicateOutcomeMessageId,
   retryButtonState,
   runAnchorIndex,
   showLiveSummary,
@@ -143,5 +144,29 @@ describe('splitPlanFile', () => {
   it('takes the path before a space or dash note, or the whole entry', () => {
     expect(splitPlanFile('src/App.vue - layout').path).toBe('src/App.vue')
     expect(splitPlanFile('src/styles.css')).toEqual({ path: 'src/styles.css', note: '' })
+  })
+})
+
+describe('duplicateOutcomeMessageId', () => {
+  const msgs = [
+    { id: 'm1', role: 'user' as const, kind: 'prompt' as const, generationId: 'g1' },
+    { id: 'm2', role: 'assistant' as const, kind: 'refusal' as const, generationId: 'g1' },
+    { id: 'm3', role: 'assistant' as const, kind: 'error' as const, generationId: 'g2' },
+  ]
+  const refused: RunOutcome = { kind: 'refused', reason: 'r', examplePrompt: 'e' }
+  const failed: RunOutcome = { kind: 'error', problem: { title: 't', status: null } }
+
+  it('hides the saved refusal of the run whose live card is showing', () => {
+    expect(duplicateOutcomeMessageId(msgs, refused, 'g1')).toBe('m2')
+  })
+
+  it('hides the saved error of a failed run', () => {
+    expect(duplicateOutcomeMessageId(msgs, failed, 'g2')).toBe('m3')
+  })
+
+  it('hides nothing for another run, no outcome, or a pre-stream error', () => {
+    expect(duplicateOutcomeMessageId(msgs, refused, 'g2')).toBeNull()
+    expect(duplicateOutcomeMessageId(msgs, null, 'g1')).toBeNull()
+    expect(duplicateOutcomeMessageId(msgs, failed, null)).toBeNull()
   })
 })

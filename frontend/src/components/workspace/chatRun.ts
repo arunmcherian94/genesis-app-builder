@@ -84,3 +84,23 @@ export function splitPlanFile(entry: string): { path: string; note: string } {
   const match = /^([^\s:]+)[\s:]*(.*)$/.exec(entry.trim())
   return match ? { path: match[1] ?? '', note: match[2] ?? '' } : { path: entry, note: '' }
 }
+
+/**
+ * A refused or failed run is also saved as a chat message (its refusal or error text). While the
+ * live card for that run is on screen (it has "Use this prompt" or Retry), that message is hidden
+ * so the answer doesn't appear twice; after a reload only the message remains. Returns the ID of
+ * the message to hide, or null.
+ */
+export function duplicateOutcomeMessageId(
+  messages: readonly Pick<MessageItem, 'id' | 'role' | 'kind' | 'generationId'>[],
+  outcome: DeepReadonly<RunOutcome> | null,
+  generationId: string | null,
+): string | null {
+  if (outcome === null || generationId === null) return null
+  const kind = outcome.kind === 'refused' ? 'refusal' : outcome.kind === 'error' ? 'error' : null
+  if (kind === null) return null
+  const match = messages.find(
+    (m) => m.role === 'assistant' && m.kind === kind && m.generationId === generationId,
+  )
+  return match?.id ?? null
+}
