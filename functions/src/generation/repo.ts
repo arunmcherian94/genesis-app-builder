@@ -305,6 +305,15 @@ function lockExpiryMs(data: DocumentData | undefined): number {
   return expiresAt instanceof Timestamp ? expiresAt.toMillis() : 0;
 }
 
+/**
+ * True when the user's lock (locks/{uid}) blocks a change to `projectId`: it
+ * is held for this project and unexpired. A run in another project does not
+ * block, so hand saves (S7) and restores (S8) only wait for their own project.
+ */
+export function lockBlocks(data: DocumentData | undefined, projectId: string, nowMs: number): boolean {
+  return data !== undefined && data.projectId === projectId && lockExpiryMs(data) > nowMs;
+}
+
 const ROLES: ReadonlySet<string> = new Set<HistoryMessage["role"]>(["user", "assistant"]);
 const KINDS: ReadonlySet<string> = new Set<HistoryMessage["kind"]>(["prompt", "summary", "refusal", "error"]);
 
@@ -362,7 +371,7 @@ export function checkModelPaths(
 }
 
 /** Snapshot files sorted by path, with their count and content bytes; throws when too large for one document. */
-function snapshotFiles(files: ReadonlyMap<string, string>) {
+export function snapshotFiles(files: ReadonlyMap<string, string>) {
   const list = [...files.entries()].sort(([a], [b]) => byPath(a, b)).map(([path, content]) => ({ path, content }));
   const totalBytes = list.reduce((sum, f) => sum + utf8Bytes(f.content), 0);
   if (totalBytes > MAX_SNAPSHOT_CONTENT_BYTES) {

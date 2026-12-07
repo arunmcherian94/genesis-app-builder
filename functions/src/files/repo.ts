@@ -5,9 +5,9 @@
 // projects/{projectId}/files; writes one file and the project's
 // hasUnsnapshottedEdits flag. No new fields: the file keeps ownerId, path and
 // schemaVersion from the generation that created it.
-import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import { Timestamp, type Firestore } from "firebase-admin/firestore";
 
-import { LOCKS_COLLECTION } from "../generation/repo.js";
+import { lockBlocks, LOCKS_COLLECTION } from "../generation/repo.js";
 import { RESERVED_PATHS, SERVER_OWNED_PATHS } from "../generation/validator.js";
 import { encodePath } from "../lib/paths.js";
 
@@ -56,13 +56,6 @@ export function utf8Bytes(text: string): number {
 /** Counted against the project cap: what the model writes, as in the generation validator. */
 const countsTowardCap = (path: string) => !SERVER_OWNED_PATHS.includes(path) && !RESERVED_PATHS.includes(path);
 
-/** A lock blocks the save only while it is unexpired and held for this project (spec small call e). */
-function lockBlocks(data: DocumentData | undefined, projectId: string, nowMs: number): boolean {
-  if (data === undefined || data.projectId !== projectId) return false;
-  const expiresAt: unknown = data.expiresAt;
-  return expiresAt instanceof Timestamp && expiresAt.toMillis() > nowMs;
-}
-
 /** `db` is a getter so firebase-admin initialises on first use, not at import. */
 export function firestoreFilesRepo(db: () => Firestore, now: () => number = Date.now): FilesRepo {
   return {
@@ -82,6 +75,7 @@ export function firestoreFilesRepo(db: () => Firestore, now: () => number = Date
         if (project === undefined || project.ownerId !== input.uid || project.deletedAt !== null) {
           return { ok: false, kind: "project-not-found" };
         }
+        // Blocks only while unexpired and held for this project (S7 spec small call e).
         if (lockBlocks(lockSnap?.data(), input.projectId, nowMs)) return { ok: false, kind: "generation-in-progress" };
         if (fileSnap === undefined || !fileSnap.exists) return { ok: false, kind: "file-not-found" };
 
