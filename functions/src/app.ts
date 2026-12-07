@@ -7,6 +7,8 @@ import express, { Router, type Express, type Request, type Response } from "expr
 
 import type { Config } from "./config.js";
 import { CircuitBreaker } from "./highlevel/breaker.js";
+import { filesRoutes } from "./files/routes.js";
+import type { FilesDeps } from "./files/service.js";
 import { gatewayRoutes } from "./gateway/routes.js";
 import type { GatewayDeps } from "./gateway/service.js";
 import type { components } from "./generated/api.js";
@@ -91,6 +93,11 @@ export interface AppDeps {
    * generations route is not mounted (404).
    */
   generation?: GenerationDeps;
+  /**
+   * Hand saves of project files (S7): Firestore repo. Optional like
+   * `projects`; when absent, the files route is not mounted (404).
+   */
+  files?: FilesDeps;
 }
 
 /** The real API routes; each must be declared in openapi.yaml. */
@@ -109,6 +116,10 @@ export function mountApiRoutes(router: Router, config: Config, deps: AppDeps, lo
   }
   if (deps.projects !== undefined) {
     router.use(projectsRoutes({ deps: deps.projects, listLimit: config.projectsListLimit, logger }));
+  }
+  if (deps.files !== undefined) {
+    const { maxFileBytes, maxProjectBytes } = config.generation;
+    router.use(filesRoutes({ deps: deps.files, limits: { maxFileBytes, maxProjectBytes }, logger }));
   }
   // One breaker per app, i.e. per function instance (S5 spec note b),
   // shared by the gateway and generation's calendar-names lookup.

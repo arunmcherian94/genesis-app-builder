@@ -6,6 +6,7 @@ import { defineSecret } from "firebase-functions/params";
 
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { firestoreFilesRepo } from "./files/repo.js";
 import { firestoreGatewayRepo } from "./gateway/repo.js";
 import { anthropicLlmClient, type LlmClient } from "./generation/llm.js";
 import { firestoreGenerationRepo } from "./generation/repo.js";
@@ -97,6 +98,7 @@ export const api = onRequest(
       rateLimiter,
     },
     projects: { repo: projectsRepo },
+    files: { repo: firestoreFilesRepo(firestore) },
     gateway: {
       projects: projectsRepo,
       repo: gatewayRepo,
