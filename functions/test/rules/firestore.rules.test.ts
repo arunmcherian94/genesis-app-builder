@@ -81,6 +81,10 @@ beforeEach(async () => {
     await setDoc(doc(db, `projects/${OTHERS}`), project(OTHER, null, 3));
     await setDoc(doc(db, `projects/${LIVE}/files/f1`), { ownerId: OWNER, path: "src/App.vue" });
     await setDoc(doc(db, `projects/${OTHERS}/files/f1`), { ownerId: OTHER, path: "src/App.vue" });
+    await setDoc(doc(db, `projects/${LIVE}/messages/m1`), { ownerId: OWNER, role: "user", createdAt: Timestamp.fromMillis(1) });
+    await setDoc(doc(db, `locks/${OWNER}`), { generationId: "g1", projectId: LIVE });
+    await setDoc(doc(db, `quotas/gen_${OWNER}_2026-12-07`), { count: 1 });
+    await setDoc(doc(db, "spend/2026-12-07"), { usd: 0.5 });
   });
 });
 
@@ -146,6 +150,38 @@ describe("server-only collections", () => {
     await assertFails(getDoc(doc(db, `rateLimits/os_${OWNER}`)));
     await assertFails(getDocs(collection(db, "rateLimits")));
     await assertFails(setDoc(doc(db, `rateLimits/os_${OWNER}`), { tokens: 1000, lastRefillMs: 0 }));
+  });
+});
+
+describe("generation collections", () => {
+  it("owner can't read or write locks, quotas or spend, even their own", async () => {
+    const db = ownerDb();
+    await assertFails(getDoc(doc(db, `locks/${OWNER}`)));
+    await assertFails(getDocs(collection(db, "locks")));
+    await assertFails(setDoc(doc(db, `locks/${OWNER}`), { generationId: "g2" }));
+    await assertFails(getDoc(doc(db, `quotas/gen_${OWNER}_2026-12-07`)));
+    await assertFails(getDocs(collection(db, "quotas")));
+    await assertFails(setDoc(doc(db, `quotas/gen_${OWNER}_2026-12-07`), { count: 0 }));
+    await assertFails(getDoc(doc(db, "spend/2026-12-07")));
+    await assertFails(getDocs(collection(db, "spend")));
+    await assertFails(setDoc(doc(db, "spend/2026-12-07"), { usd: 0 }));
+  });
+
+  // The workspace's "latest messages" query (S7); the emulator doesn't need the composite index.
+  const latestMessages = (db: ReturnType<typeof ownerDb>) =>
+    query(
+      collection(db, `projects/${LIVE}/messages`),
+      where("ownerId", "==", OWNER),
+      orderBy("createdAt", "desc"),
+    );
+
+  it("owner can run the messages query on their own project", async () => {
+    await assertSucceeds(getDocs(latestMessages(ownerDb())));
+  });
+
+  it("another user can't run the messages query, and the owner can't without the ownerId filter", async () => {
+    await assertFails(getDocs(latestMessages(otherDb())));
+    await assertFails(getDocs(query(collection(ownerDb(), `projects/${LIVE}/messages`), orderBy("createdAt", "desc"))));
   });
 });
 
