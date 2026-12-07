@@ -86,7 +86,7 @@ export const FALLBACK_EXAMPLE_PROMPT = "Build a contact dashboard with search an
 export const FALLBACK_REFUSAL_REASON = "Genesis can't build this request. It builds business apps on HighLevel data.";
 
 /** Validation rules whose failure no rewrite of the file's content can fix (the path itself is wrong). */
-const PATH_RULES: ReadonlySet<string> = new Set(["invalid-path", "server-owned-path"]);
+const PATH_RULES: ReadonlySet<string> = new Set(["invalid-path", "server-owned-path", "case-duplicate"]);
 
 /** Payload of each stream event, by event name (heartbeats come from the SSE writer). */
 export interface GenerationEvents {

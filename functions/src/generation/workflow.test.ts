@@ -465,6 +465,18 @@ describe("runGeneration: repair (AC7)", () => {
     expect(r.repo.saved[0]?.files.map((f) => f.path)).not.toContain("src/lib/highlevel.ts");
   });
 
+  it("a case-duplicate path is dropped, never sent to repair", async () => {
+    const existing = { path: "src/helpers.ts", content: "export const a = 1;\n", updatedBy: "user" as const };
+    const r = await run({
+      scripts: [{ text: `${LOOM}${file("src/Helpers.ts", "export const b = 2;\n")}` }],
+      context: { files: [existing] },
+    });
+    expect(r.llm.requests).toHaveLength(1);
+    expect(r.status).toBe("partial");
+    expect(doneOf(r.last).failures).toEqual([expect.objectContaining({ path: "src/Helpers.ts", rule: "case-duplicate" })]);
+    expect(r.repo.saved[0]?.files.map((f) => f.path)).not.toContain("src/Helpers.ts");
+  });
+
   it("a project-wide failure (too many files) fails the whole change set: failed, nothing applied", async () => {
     const r = await run({ scripts: [{ text: LOOM }], env: { GENERATION_MAX_FILES: "2" } });
     expect(r.status).toBe("failed");
