@@ -54,6 +54,16 @@ describe("HighLevel spec registry", () => {
       const pathParams = Object.entries(entry.paramsIn).filter(([, t]) => t === "path").map(([p]) => p);
       expect(pathParams.sort(), name).toEqual(placeholders.sort());
       for (const p of pathParams) expect(entry.params.required, name).toContain(p);
+      // A GET has no body: nothing may be sent there.
+      if (entry.method === "GET") {
+        expect(Object.values(entry.paramsIn), name).not.toContain("body");
+        expect(entry.locationId, name).not.toBe("body");
+        if (entry.kind === "list") expect(entry.pagination.style, name).not.toBe("searchAfter");
+      }
+      // A page size default exists for every paginated entry that pages by size.
+      if (entry.kind === "list" && "limitParam" in entry.pagination) {
+        expect(entry.defaults?.[entry.pagination.limitParam], name).toEqual(expect.any(Number));
+      }
       // A paginated list takes a cursor; anything else doesn't.
       const paginated = entry.kind === "list" && entry.pagination.style !== "none";
       expect("cursor" in ((entry.params.properties ?? {}) as object), name).toBe(paginated);
