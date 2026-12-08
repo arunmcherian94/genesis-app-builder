@@ -111,14 +111,26 @@ export function duplicateOutcomeMessageId(
   return match?.id ?? null
 }
 
+/** A notice for the code panel while a run is going: its text and how loudly it shows. */
+export interface EditorNotice {
+  text: string
+  /** `info`: a quiet toolbar line. `warning`: an amber bar above the editor (easy to miss otherwise). */
+  tone: 'info' | 'warning'
+}
+
 /**
- * The line in the editor toolbar while a run is going (spec S7 AC9). Following the run record
- * (after a refresh, or a dropped stream) the editor shows the files as saved before the run,
- * because the record holds no streamed text; a live run streams the code into the tabs.
+ * The code panel's notice while a run is going (spec S7 AC9). Following the run record (after a
+ * refresh, or a dropped stream) the editor shows the files as saved before the run, because the
+ * record holds no streamed text: a warning, since the code on screen is not what is being written.
+ * A live run streams the code into the tabs: a quiet line.
  */
-export function editorNotice(mode: 'idle' | 'live' | 'record'): string | null {
-  if (mode === 'record') return 'New code appears when the run finishes'
-  if (mode === 'live') return 'Read-only while the run writes the code'
+export function editorNotice(mode: 'idle' | 'live' | 'record'): EditorNotice | null {
+  if (mode === 'record')
+    return {
+      text: 'A run is in progress. New code appears here when it finishes; the editor shows the files as they were before it.',
+      tone: 'warning',
+    }
+  if (mode === 'live') return { text: 'Read-only while the run writes the code', tone: 'info' }
   return null
 }
 

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { LockIcon, XIcon } from '@lucide/vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import type { EditorNotice } from './chatRun'
 import FileTree from './FileTree.vue'
 import MonacoEditor from './MonacoEditor.vue'
 
@@ -15,8 +17,8 @@ const props = defineProps<{
   readOnly: ReadonlySet<string>
   saving: boolean
   saveError: string | null
-  /** Shown in the toolbar while a run is going (what the editor shows and why it's locked). */
-  notice: string | null
+  /** Shown while a run is going (what the editor shows and why it's locked). */
+  notice: EditorNotice | null
 }>()
 const emit = defineEmits<{
   open: [path: string]
@@ -93,10 +95,20 @@ const canSave = computed(() => activeDirty.value && !activeReadOnly.value && !pr
         <Button v-if="activeDirty" size="xs" variant="ghost" @click="emit('discard')">
           Discard
         </Button>
-        <span v-if="notice" class="text-muted-foreground" role="status">{{ notice }}</span>
+        <span v-if="notice?.tone === 'info'" class="text-muted-foreground" role="status">
+          {{ notice.text }}
+        </span>
         <span v-else-if="activeReadOnly" class="text-muted-foreground">Read-only</span>
         <span v-if="saveError" class="text-destructive" role="alert">{{ saveError }}</span>
       </div>
+      <Alert
+        v-if="notice?.tone === 'warning'"
+        variant="warning"
+        class="shrink-0 rounded-none border-x-0 border-t-0"
+        role="status"
+      >
+        <AlertDescription>{{ notice.text }}</AlertDescription>
+      </Alert>
       <div class="min-h-0 flex-1">
         <MonacoEditor
           v-if="activeTab"

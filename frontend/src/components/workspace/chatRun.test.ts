@@ -176,11 +176,15 @@ describe('duplicateOutcomeMessageId', () => {
 
 describe('editorNotice', () => {
   it('says new code comes at the end when following the run record (refresh mid-run)', () => {
-    expect(editorNotice('record')).toBe('New code appears when the run finishes')
+    expect(editorNotice('record')).toMatchObject({ tone: 'warning' })
+    expect(editorNotice('record')?.text).toContain('New code appears here when it finishes')
   })
 
   it('says read-only during a live run, and nothing when idle', () => {
-    expect(editorNotice('live')).toBe('Read-only while the run writes the code')
+    expect(editorNotice('live')).toEqual({
+      text: 'Read-only while the run writes the code',
+      tone: 'info',
+    })
     expect(editorNotice('idle')).toBeNull()
   })
 })
