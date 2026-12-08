@@ -11,6 +11,8 @@ export interface ProjectDetail {
   passVersion: number
   /** The snapshot the project's files match now (marked "Current" in the Snapshots sheet). */
   latestSnapshotId: string | null
+  /** Hand edits were saved since the latest snapshot; they are kept before the next run or restore. */
+  hasUnsnapshottedEdits: boolean
 }
 
 /**
@@ -56,6 +58,7 @@ export function useProject(projectId: string) {
             passVersion: Number.isInteger(data.passVersion) ? (data.passVersion as number) : 0,
             latestSnapshotId:
               typeof data.latestSnapshotId === 'string' ? data.latestSnapshotId : null,
+            hasUnsnapshottedEdits: data.hasUnsnapshottedEdits === true,
           }
           notFound.value = false
         }

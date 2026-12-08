@@ -35,6 +35,8 @@ const props = defineProps<{
   loading: boolean
   error: string | null
   latestSnapshotId: string | null
+  /** Hand edits were saved since the latest snapshot: shown as a "Your edits" row on top. */
+  hasUnsnapshottedEdits: boolean
   /** Run records already loaded for the chat, by generation id (for the summary line). */
   generationsById: ReadonlyMap<string, GenerationRecord>
   canRestore: boolean
@@ -88,6 +90,16 @@ function toggle(id: string) {
           <AlertDescription>{{ restoreError }}</AlertDescription>
         </Alert>
         <p v-if="blockedReason" class="text-xs text-muted-foreground">{{ blockedReason }}</p>
+        <div v-if="hasUnsnapshottedEdits && !loading && !error" class="rounded-md border p-3">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-medium">Your edits</span>
+            <Badge variant="secondary">Current</Badge>
+          </div>
+          <p class="mt-1 text-xs">
+            Saved, not in a snapshot yet. Kept as a manual snapshot before the next run or
+            restore.
+          </p>
+        </div>
         <p v-if="loading" class="text-sm text-muted-foreground" role="status">
           Loading the snapshots...
         </p>
@@ -99,7 +111,7 @@ function toggle(id: string) {
           <li v-for="row in rows" :key="row.id" class="rounded-md border p-3">
             <div class="flex items-center gap-2">
               <span class="text-sm font-medium">{{ sourceLabel(row.source) }}</span>
-              <Badge v-if="isCurrent(row, latestSnapshotId)" variant="secondary">Current</Badge>
+              <Badge v-if="isCurrent(row, latestSnapshotId, hasUnsnapshottedEdits)" variant="secondary">Current</Badge>
               <Button
                 size="sm"
                 variant="outline"

@@ -59,9 +59,16 @@ export function sourceNote(source: SnapshotSource): string | null {
   return SOURCE_NOTES[source]
 }
 
-/** The row for the project's newest snapshot gets the "Current" marker. */
-export function isCurrent(row: { id: string }, latestSnapshotId: string | null): boolean {
-  return latestSnapshotId !== null && row.id === latestSnapshotId
+/**
+ * The row for the project's newest snapshot gets the "Current" marker, unless hand edits were
+ * saved since: then the files no longer match any snapshot and the "Your edits" row is current.
+ */
+export function isCurrent(
+  row: { id: string },
+  latestSnapshotId: string | null,
+  hasUnsnapshottedEdits: boolean,
+): boolean {
+  return !hasUnsnapshottedEdits && latestSnapshotId !== null && row.id === latestSnapshotId
 }
 
 /** A run's summary for its snapshot row, trimmed; null when there is none. */
