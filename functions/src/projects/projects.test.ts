@@ -190,13 +190,16 @@ describe("POST /v1/projects", () => {
     expect(s.projects.size).toBe(0);
   });
 
-  it("create accepts _ and - in locationId and rejects one over 64 characters", async () => {
+  it("create accepts _ and - in locationId and rejects one over 64 characters or reserved", async () => {
     const s = setup();
     const ok = await s.user1.post("/v1/projects", { name: "X", locationId: "loc-1_a" });
     expect(ok.status).toBe(201);
-    const long = await s.user1.post("/v1/projects", { name: "X", locationId: "a".repeat(65) });
-    expectProblem(long, 422);
-    expect(errorPaths(long)).toEqual(["/locationId"]);
+    for (const locationId of ["a".repeat(65), "__x__"]) {
+      // Over the length, or an ID Firestore reserves (would be a 500 from Firestore otherwise).
+      const res = await s.user1.post("/v1/projects", { name: "X", locationId });
+      expectProblem(res, 422);
+      expect(errorPaths(res)).toEqual(["/locationId"]);
+    }
     expect(s.projects.size).toBe(1);
   });
 
