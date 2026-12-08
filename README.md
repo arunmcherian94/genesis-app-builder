@@ -177,7 +177,10 @@ More decisions, known limitations and deferred work: [`docs/decisions.md`](docs/
    - Alerts on error rate and spend.
 5. **Product.**
    - An editable plan step: the `<plan>` streams first but is read-only today. Let the user edit or approve it, then generate.
-   - Write actions with safeguards.
+   - Write actions (create or tag contacts, add notes, book appointments) with safeguards. These were designed but deferred, so the build and the demo are read-only.
+     - Writes are the risky path: generated code, buggy or steered by untrusted data, could change real CRM records.
+     - They need layers we didn't have time to build and test: a rule that writes happen only on a user's click (never on load), a validator check for that, gateway checks of each payload against the spec, a stricter write rate limit, no retries with idempotency keys to stop duplicates, and write eval cases.
+     - The write scopes are already registered on the HighLevel app.
    - A Stop button.
    - Cheaper follow-ups using exact-replace edits instead of full-file rewrites.
    - A per-generation diff view.
