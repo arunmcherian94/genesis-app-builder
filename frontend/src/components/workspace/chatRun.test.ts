@@ -3,6 +3,7 @@ import type { GenerationRecord, RunOutcome } from '@/composables/useGeneration'
 import {
   duplicateOutcomeMessageId,
   editorNotice,
+  errorCardView,
   keepPromptAfterSend,
   retryButtonState,
   runAnchorIndex,
@@ -81,7 +82,7 @@ describe('retryButtonState', () => {
   it('counts down while Retry-After runs', () => {
     expect(retryButtonState(12, false)).toEqual({
       disabled: true,
-      label: 'Retry in 12s',
+      label: 'Retry in 0:12',
       hint: null,
     })
   })
@@ -91,7 +92,7 @@ describe('retryButtonState', () => {
       label: 'Retry',
       hint: UNSAVED_HINT,
     })
-    expect(retryButtonState(5, true)).toMatchObject({ disabled: true, label: 'Retry in 5s' })
+    expect(retryButtonState(5, true)).toMatchObject({ disabled: true, label: 'Retry in 0:05' })
   })
 })
 
@@ -196,3 +197,45 @@ describe('keepPromptAfterSend', () => {
   })
 })
 
+describe('errorCardView', () => {
+  const base = 'https://genesis-app-builder-989e5.web.app/problems/'
+  it('shows the rate limit calmly, with an m:ss countdown and no request ID', () => {
+    const v = errorCardView(
+      {
+        type: `${base}rate-limited`,
+        title: 'Too many requests',
+        status: 429,
+        detail: 'Too many requests; try again in 505 seconds.',
+        requestId: 'r1',
+      },
+      505,
+    )
+    expect(v).toEqual({
+      tone: 'neutral',
+      title: 'Generation limit reached',
+      detail: "You've used the generations allowed for now. You can send again in 8:25.",
+      showRequestId: false,
+    })
+  })
+  it('says "now" once the countdown is over', () => {
+    const v = errorCardView({ type: `${base}rate-limited`, title: 'x', status: 429 }, 0)
+    expect(v.detail).toContain('You can send again now.')
+  })
+  it('shows the spend cap with hours for a long wait', () => {
+    const v = errorCardView({ type: `${base}spend-cap-reached`, title: 'x', status: 503 }, 5 * 3600)
+    expect(v).toMatchObject({ tone: 'neutral', showRequestId: false })
+    expect(v.detail).toContain('You can send again in 5 h.')
+  })
+  it('treats a run already going as expected', () => {
+    const v = errorCardView({ type: `${base}generation-in-progress`, title: 'x', status: 409 }, 0)
+    expect(v).toMatchObject({ tone: 'neutral', title: 'Another generation is running' })
+  })
+  it('keeps other problems as errors, dropping a detail that repeats the title', () => {
+    expect(
+      errorCardView({ type: `${base}internal`, title: 'Internal server error', status: 500, detail: 'Internal server error' }, 0),
+    ).toEqual({ tone: 'error', title: 'Internal server error', detail: null, showRequestId: true })
+    expect(
+      errorCardView({ title: 'Lost the connection to the run', status: null, detail: 'Check the chat.' }, 0),
+    ).toMatchObject({ tone: 'error', detail: 'Check the chat.' })
+  })
+})

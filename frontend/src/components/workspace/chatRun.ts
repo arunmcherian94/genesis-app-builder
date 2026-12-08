@@ -1,6 +1,12 @@
 import type { DeepReadonly } from 'vue'
-import type { GenerationRecord, RunOutcome, RunSummary } from '@/composables/useGeneration'
+import type {
+  GenerationRecord,
+  RunOutcome,
+  RunProblem,
+  RunSummary,
+} from '@/composables/useGeneration'
 import type { MessageItem } from '@/composables/useMessages'
+import { formatWait } from './format'
 
 /** The summary card data for a message's joined run record; null unless it completed or ended partial. */
 export function summaryFromRecord(rec: GenerationRecord | null): RunSummary | null {
@@ -48,7 +54,7 @@ export function retryButtonState(retryInSeconds: number, dirty: boolean): RetryB
   const waiting = retryInSeconds > 0
   return {
     disabled: waiting || dirty,
-    label: waiting ? `Retry in ${retryInSeconds}s` : 'Retry',
+    label: waiting ? `Retry in ${formatWait(retryInSeconds)}` : 'Retry',
     hint: dirty ? UNSAVED_HINT : null,
   }
 }
@@ -128,3 +134,62 @@ export function keepPromptAfterSend(
   return outcome?.kind === 'error' && generationId === null
 }
 
+/** How the error card shows a problem. */
+export interface ErrorCardView {
+  /** `neutral` for an expected limit (not the user's or our fault), `error` for a failure. */
+  tone: 'neutral' | 'error'
+  title: string
+  /** The line under the title, or null when there is nothing to add to it. */
+  detail: string | null
+  /** The request ID helps report a failure; it is noise on an expected limit. */
+  showRequestId: boolean
+}
+
+/** The problem type's last path segment (`…/problems/rate-limited` → `rate-limited`). */
+function problemName(type: string | undefined): string {
+  return type === undefined ? '' : (type.split('/').pop() ?? '')
+}
+
+function sendAgainLine(retryInSeconds: number): string {
+  return retryInSeconds > 0
+    ? `You can send again in ${formatWait(retryInSeconds)}.`
+    : 'You can send again now.'
+}
+
+/**
+ * Expected limits get a calm card in plain words with a live countdown; anything else stays an
+ * error card, without a detail line that only repeats the title. Display only: the server's
+ * problem text is unchanged.
+ */
+export function errorCardView(problem: DeepReadonly<RunProblem>, retryInSeconds: number): ErrorCardView {
+  switch (problemName(problem.type)) {
+    case 'rate-limited':
+      return {
+        tone: 'neutral',
+        title: 'Generation limit reached',
+        detail: `You've used the generations allowed for now. ${sendAgainLine(retryInSeconds)}`,
+        showRequestId: false,
+      }
+    case 'spend-cap-reached':
+      return {
+        tone: 'neutral',
+        title: "Today's generation budget is used up",
+        detail: `Genesis has reached its daily spending limit for all users. ${sendAgainLine(retryInSeconds)}`,
+        showRequestId: false,
+      }
+    case 'generation-in-progress':
+      return {
+        tone: 'neutral',
+        title: 'Another generation is running',
+        detail: 'Wait for it to finish (it may be in another tab), then try again.',
+        showRequestId: false,
+      }
+  }
+  const detail = problem.detail?.trim() ?? ''
+  return {
+    tone: 'error',
+    title: problem.title,
+    detail: detail === '' || detail === problem.title.trim() ? null : detail,
+    showRequestId: true,
+  }
+}
