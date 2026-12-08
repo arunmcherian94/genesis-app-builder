@@ -176,6 +176,7 @@ function onDiscard() {
         :loading="snapshots.loading.value"
         :error="snapshots.error.value"
         :latest-snapshot-id="project.latestSnapshotId"
+        :has-unsnapshotted-edits="project.hasUnsnapshottedEdits"
         :generations-by-id="chat.generationsById.value"
         :can-restore="snapshots.canRestore.value"
         :blocked-reason="snapshots.blockedReason.value"
