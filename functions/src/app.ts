@@ -26,6 +26,8 @@ import { callbackErrorRedirect, oauthRoutes } from "./oauth/routes.js";
 import type { OAuthDeps } from "./oauth/service.js";
 import { projectsRoutes } from "./projects/routes.js";
 import type { ProjectsDeps } from "./projects/service.js";
+import { snapshotsRoutes } from "./snapshots/routes.js";
+import type { SnapshotsDeps } from "./snapshots/service.js";
 
 type Health = components["schemas"]["Health"];
 
@@ -98,6 +100,11 @@ export interface AppDeps {
    * `projects`; when absent, the files route is not mounted (404).
    */
   files?: FilesDeps;
+  /**
+   * Snapshot restores (S8): Firestore repo. Optional like `files`; when
+   * absent, the restore route is not mounted (404).
+   */
+  snapshots?: SnapshotsDeps;
 }
 
 /** The real API routes; each must be declared in openapi.yaml. */
@@ -120,6 +127,11 @@ export function mountApiRoutes(router: Router, config: Config, deps: AppDeps, lo
   if (deps.files !== undefined) {
     const { maxFileBytes, maxProjectBytes } = config.generation;
     router.use(filesRoutes({ deps: deps.files, limits: { maxFileBytes, maxProjectBytes }, logger }));
+  }
+  if (deps.snapshots !== undefined) {
+    // The same gateway-call timeout the S6 save bakes into src/lib/highlevel.ts.
+    const requestTimeoutMs = config.generation.previewRequestTimeoutMs;
+    router.use(snapshotsRoutes({ deps: deps.snapshots, requestTimeoutMs, logger }));
   }
   // One breaker per app, i.e. per function instance (S5 spec note b),
   // shared by the gateway and generation's calendar-names lookup.

@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, readonly, ref, watch, type Ref } from 'vue'
 import { collection, onSnapshot, query, where, type Unsubscribe } from 'firebase/firestore'
 import { useAuth } from '@/composables/useAuth'
 import { SERVER_OWNED_PATHS } from '@/config'
@@ -197,6 +197,8 @@ export function useWorkspaceFiles(projectId: string, opts: WorkspaceFilesOptions
   }
 
   return {
+    // The saved files (path -> content), read-only: what the preview runs.
+    saved: readonly(saved),
     paths,
     openTabs,
     activeTab,

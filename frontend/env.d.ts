@@ -28,6 +28,12 @@ interface ImportMetaEnv {
   readonly VITE_GENERATION_RECORD_GRACE_MS?: string
   /** Chat messages and run records shown in the workspace (default 20). */
   readonly VITE_CHAT_HISTORY_LIMIT?: string
+  /** Preview: wait this long after the last file change before updating the sandbox, in milliseconds (default 600). */
+  readonly VITE_PREVIEW_UPDATE_DEBOUNCE_MS?: string
+  /** Preview: show "session expired" this long before the pass expires, in milliseconds (default 30000). */
+  readonly VITE_PREVIEW_PASS_EXPIRY_MARGIN_MS?: string
+  /** Snapshots listed in the Snapshots sheet (default 20). */
+  readonly VITE_SNAPSHOT_LIST_LIMIT?: string
 }
 
 interface ImportMeta {
