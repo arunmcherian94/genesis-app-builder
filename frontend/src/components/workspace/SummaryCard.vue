@@ -10,7 +10,10 @@ defineProps<{ summary: RunSummary }>()
   <Card size="sm">
     <CardContent class="space-y-3 text-sm">
       <div class="flex items-center gap-2">
-        <Badge :variant="summary.status === 'completed' ? 'secondary' : 'destructive'">
+        <Badge
+          class="capitalize"
+          :variant="summary.status === 'completed' ? 'secondary' : 'destructive'"
+        >
           {{ summary.status }}
         </Badge>
       </div>
