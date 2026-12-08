@@ -171,9 +171,7 @@ export function useSnapshots(projectId: string, opts: SnapshotsOptions) {
       return true
     } catch (e) {
       restoreError.value =
-        e instanceof ApiError
-          ? (e.detail ?? e.title)
-          : 'Could not restore this version. Try again.'
+        e instanceof ApiError ? (e.detail ?? e.title) : 'Could not restore this version. Try again.'
       return false
     } finally {
       restoring.value = null
