@@ -6,17 +6,14 @@ Genesis lets a user sign in, connect a HighLevel sub-account with OAuth, create 
 
 ## Live URLs
 
-| What | URL |
-|---|---|
-| Frontend (Firebase Hosting) | https://genesis-app-builder-989e5.web.app |
-| Cloud Functions base URL (one Express app, `asia-south1`) | https://asia-south1-genesis-app-builder-989e5.cloudfunctions.net/api (e.g. `GET /v1/health`) |
-| OAuth callback (Hosting rewrite → the same function) | https://genesis-app-builder-989e5.web.app/v1/oauth/callback |
-| API contract | [`functions/openapi.yaml`](functions/openapi.yaml) |
+- **App URL:** https://genesis-app-builder-989e5.web.app
+- **Cloud Functions base URL:** https://asia-south1-genesis-app-builder-989e5.cloudfunctions.net/api (e.g. `GET /v1/health`)
 
 ## What's built against the brief
 
 | Brief area | Where it lives |
 |---|---|
+| API contract, spec first and versioned (`/v1`) | [`functions/openapi.yaml`](functions/openapi.yaml): the request validator rejects anything off-spec; types are generated from it into both folders |
 | Email/password auth, session persists on refresh | Firebase Auth; [`useAuth`](frontend/src/composables/useAuth.ts), route guard in [`router/`](frontend/src/router/) |
 | HighLevel OAuth: redirect → callback in a Cloud Function → tokens in Firestore → refresh on expiry | [`functions/src/oauth/`](functions/src/oauth/); tokens in server-only `hlConnections`; single-flight refresh in a Firestore transaction |
 | Connection status on the dashboard | "Connected sub-accounts" card with name + status, or "Not connected" |
