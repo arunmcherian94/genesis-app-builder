@@ -241,6 +241,43 @@ describe("firestoreSnapshotsRepo.restore", () => {
     expect(restored.passVersion).toBe(2);
   });
 
+  it("a snapshot from another project is 404", async () => {
+    // A second project of the same user, with a snapshot of its own.
+    const otherRef = db.collection("projects").doc();
+    await otherRef.set({
+      ownerId: uid, name: "Other", description: "", locationId: "loc1", deletedAt: null, passVersion: 1,
+      latestSnapshotId: "x", manifestFunctions: [], hasUnsnapshottedEdits: false, schemaVersion: 1,
+      createdAt: EARLIER, updatedAt: EARLIER,
+    });
+    const foreign = await otherRef.collection("snapshots").add({
+      ownerId: uid, format: "inline-v1", source: "generation", generationId: "g1", restoredFrom: null,
+      files: [{ path: "src/App.vue", content: APP }], fileCount: 1, totalBytes: Buffer.byteLength(APP),
+      createdAt: EARLIER, schemaVersion: 1,
+    });
+    await putFile("src/App.vue", "<template>keep</template>\n");
+
+    const result = await repo.restore({ uid, projectId, snapshotId: foreign, requestTimeoutMs: TIMEOUT_MS });
+
+    expect(result).toEqual({ ok: false, kind: "snapshot-not-found" });
+    expect((await projectRef().get()).get("passVersion")).toBe(1);
+    const files = await filesByPath();
+    expect(Object.keys(files)).toEqual(["src/App.vue"]);
+    expect(files["src/App.vue"]?.content).toBe("<template>keep</template>\n");
+  });
+
+  it("a snapshot with an invalid path is 422 and writes nothing", async () => {
+    const bad = await putSnapshot({ "src/App.vue": APP, "../evil.ts": "x" });
+    await putFile("src/App.vue", "<template>keep</template>\n");
+
+    const result = await repo.restore({ uid, projectId, snapshotId: bad, requestTimeoutMs: TIMEOUT_MS });
+
+    expect(result).toEqual({ ok: false, kind: "unknown-format" });
+    expect((await projectRef().get()).get("passVersion")).toBe(1);
+    expect(Object.keys(await filesByPath())).toEqual(["src/App.vue"]);
+    expect((await filesByPath())["src/App.vue"]?.content).toBe("<template>keep</template>\n");
+    expect((await child("snapshots").get()).size).toBe(1);
+  });
+
   it("a refused restore writes nothing", async () => {
     const source = await putSnapshot({ "src/App.vue": APP });
     const unknown = await putSnapshot({ "src/App.vue": APP }, "gzip-v9");
