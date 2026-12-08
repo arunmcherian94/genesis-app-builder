@@ -11,6 +11,8 @@ export const alertVariants = cva('grid gap-0.5 rounded-lg border px-2.5 py-2 tex
     variant: {
       default: 'bg-card text-card-foreground',
       destructive: 'text-destructive bg-card *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current',
+      // Added for Genesis: attention without alarm (theme tokens --warning / --warning-foreground).
+      warning: 'border-warning/50 bg-warning/10 text-warning-foreground *:data-[slot=alert-description]:text-warning-foreground/90',
     },
   },
   defaultVariants: {
