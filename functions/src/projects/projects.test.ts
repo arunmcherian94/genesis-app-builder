@@ -25,6 +25,7 @@ function memoryRepo() {
     ["user-1/loc1", "connected"],
     ["user-1/locStale", "needs_reconnect"],
     ["user-2/loc2", "connected"],
+    ["user-1/loc-1_a", "connected"],
   ]);
   const projects = new Map<string, Stored>();
   let seq = 0;
@@ -187,6 +188,19 @@ describe("POST /v1/projects", () => {
       expect(errorPaths(res)).toEqual(["/locationId"]);
     }
     expect(s.projects.size).toBe(0);
+  });
+
+  it("create accepts _ and - in locationId and rejects one over 64 characters or reserved", async () => {
+    const s = setup();
+    const ok = await s.user1.post("/v1/projects", { name: "X", locationId: "loc-1_a" });
+    expect(ok.status).toBe(201);
+    for (const locationId of ["a".repeat(65), "__x__"]) {
+      // Over the length, or an ID Firestore reserves (would be a 500 from Firestore otherwise).
+      const res = await s.user1.post("/v1/projects", { name: "X", locationId });
+      expectProblem(res, 422);
+      expect(errorPaths(res)).toEqual(["/locationId"]);
+    }
+    expect(s.projects.size).toBe(1);
   });
 
   it("create rejects a needs-reconnect sub-account", async () => {

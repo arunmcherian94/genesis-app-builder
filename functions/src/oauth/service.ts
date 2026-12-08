@@ -71,8 +71,11 @@ export interface StartResult {
 /**
  * A locationId becomes part of Firestore document paths, so anything outside
  * HighLevel's ID alphabet (a "/" above all) is refused rather than stored.
+ * Same pattern as ProjectCreate.locationId in openapi.yaml and the gateway's
+ * ID check, so every connected sub-account can be used for a project.
+ * `__…__` is excluded: Firestore reserves those document IDs.
  */
-const LOCATION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const LOCATION_ID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,64}$/;
 
 /** Start and callback fail closed when a client credential is missing. */
 function loadSecrets(deps: OAuthDeps): OAuthSecrets {
