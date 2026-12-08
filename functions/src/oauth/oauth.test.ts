@@ -444,6 +444,7 @@ describe("GET /v1/oauth/callback", () => {
       { status: 503, body: {} },
       { status: 200, body: { nope: true } },
       { status: 200, body: tokenBody({ locationId: "../../evil" }) },
+      { status: 200, body: tokenBody({ locationId: "a".repeat(65) }) }, // over the API's 64
     ]) {
       const s = setup({ fetch: hlFetch(token) });
       expect(await connect(s), JSON.stringify(token)).toEqual({ connectError: "exchange_failed" });
