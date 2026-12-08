@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { STARTER_TEMPLATES } from '@/config'
@@ -20,6 +20,22 @@ const canSend = computed(() => !props.running && !props.dirty && prompt.value.tr
 function submit() {
   if (canSend.value) emit('send', prompt.value.trim())
 }
+
+// Enter sends; Shift+Enter adds a new line. While an input method (IME) is composing a word,
+// Enter confirms the word, so it must not send.
+function onEnter(e: KeyboardEvent) {
+  if (e.shiftKey || e.isComposing) return
+  e.preventDefault()
+  submit()
+}
+
+const textarea = useTemplateRef<InstanceType<typeof Textarea>>('textarea')
+/** Puts the cursor in the prompt box (after "Use this prompt", or a refused send). */
+function focus() {
+  const el = (textarea.value?.$el as HTMLTextAreaElement | undefined) ?? null
+  el?.focus()
+}
+defineExpose({ focus })
 </script>
 
 <template>
@@ -39,17 +55,17 @@ function submit() {
       </Button>
     </div>
     <Textarea
+      ref="textarea"
       v-model="prompt"
       rows="3"
       placeholder="Describe the app, or what to change"
       aria-label="Prompt"
       :disabled="running"
-      @keydown.enter.ctrl.prevent="submit"
-      @keydown.enter.meta.prevent="submit"
+      @keydown.enter="onEnter"
     />
     <div class="flex items-center justify-between gap-2">
       <p v-if="dirty" class="text-xs text-muted-foreground">{{ UNSAVED_HINT }}</p>
-      <span v-else />
+      <p v-else class="text-xs text-muted-foreground">Enter to send, Shift+Enter for a new line</p>
       <Button type="submit" size="sm" :disabled="!canSend">
         {{ running ? 'Working...' : 'Send' }}
       </Button>
