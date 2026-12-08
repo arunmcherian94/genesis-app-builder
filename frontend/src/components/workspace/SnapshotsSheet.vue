@@ -25,7 +25,8 @@ import {
   isCurrent,
   sourceLabel,
   sourceNote,
-  summaryFirstLine,
+  snapshotSummary,
+  summaryNeedsToggle,
   type SnapshotRow,
 } from '@/composables/useSnapshots'
 
@@ -62,7 +63,16 @@ function confirm() {
 function summaryOf(row: SnapshotRow): string | null {
   if (row.source !== 'generation') return sourceNote(row.source)
   if (row.generationId === null) return null
-  return summaryFirstLine(props.generationsById.get(row.generationId)?.summary)
+  return snapshotSummary(props.generationsById.get(row.generationId)?.summary)
+}
+
+// Rows whose full summary is shown ("Show more"); collapsed rows show about two lines.
+const expanded = ref<ReadonlySet<string>>(new Set())
+function toggle(id: string) {
+  const next = new Set(expanded.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expanded.value = next
 }
 </script>
 
@@ -104,7 +114,21 @@ function summaryOf(row: SnapshotRow): string | null {
               {{ formatSnapshotTime(row.createdAt) }} · {{ row.fileCount }}
               {{ row.fileCount === 1 ? 'file' : 'files' }}
             </p>
-            <p v-if="summaryOf(row)" class="mt-1 truncate text-xs">{{ summaryOf(row) }}</p>
+            <template v-if="summaryOf(row)">
+              <!-- Text on one line: whitespace-pre-wrap would show the template's own line breaks. -->
+              <!-- prettier-ignore -->
+              <p :id="`snapshot-summary-${row.id}`" class="mt-1 whitespace-pre-wrap text-xs" :class="{ 'line-clamp-2': !expanded.has(row.id) }">{{ summaryOf(row) }}</p>
+              <button
+                v-if="summaryNeedsToggle(summaryOf(row) ?? '')"
+                type="button"
+                class="mt-0.5 text-xs text-primary hover:underline"
+                :aria-expanded="expanded.has(row.id)"
+                :aria-controls="`snapshot-summary-${row.id}`"
+                @click="toggle(row.id)"
+              >
+                {{ expanded.has(row.id) ? 'Show less' : 'Show more' }}
+              </button>
+            </template>
           </li>
         </ul>
       </div>

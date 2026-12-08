@@ -47,7 +47,8 @@ import {
   isCurrent,
   sourceLabel,
   sourceNote,
-  summaryFirstLine,
+  snapshotSummary,
+  summaryNeedsToggle,
   useSnapshots,
 } from './useSnapshots'
 
@@ -101,9 +102,12 @@ describe('useSnapshots', () => {
     expect(isCurrent({ id: 's2' }, 's2')).toBe(true)
     expect(isCurrent({ id: 's1' }, 's2')).toBe(false)
     expect(isCurrent({ id: 's1' }, null)).toBe(false)
-    expect(summaryFirstLine('\n  Built a dashboard.\nMore detail')).toBe('Built a dashboard.')
-    expect(summaryFirstLine(null)).toBeNull()
-    expect(summaryFirstLine('  ')).toBeNull()
+    expect(snapshotSummary('\n  Built a dashboard.\nMore detail ')).toBe('Built a dashboard.\nMore detail')
+    expect(snapshotSummary('  ')).toBeNull()
+    expect(snapshotSummary(null)).toBeNull()
+    expect(summaryNeedsToggle('Short one.')).toBe(false)
+    expect(summaryNeedsToggle('x'.repeat(111))).toBe(true)
+    expect(summaryNeedsToggle('Two\nparagraphs')).toBe(true)
     expect(formatSnapshotTime(null)).toBe('')
   })
 
