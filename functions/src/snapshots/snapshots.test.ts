@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import type { Logger } from "../lib/logger.js";
+import { SaveError } from "../generation/repo.js";
 import type { RestoreInput, SnapshotsRepo } from "./repo.js";
 
 const TOKENS: Record<string, string> = { "token-1": "user-1", "token-2": "user-2" };
@@ -57,8 +58,9 @@ function memoryRepo() {
   return { repo, projects, locks, calls };
 }
 
-function setup() {
+function setup(override?: Partial<SnapshotsRepo>) {
   const mem = memoryRepo();
+  if (override) Object.assign(mem.repo, override);
   const lines: string[] = [];
   const push = (level: string) => (message: string, fields?: Record<string, unknown>) => {
     lines.push(`${level} ${message} ${JSON.stringify(fields ?? {})}`);
@@ -160,5 +162,21 @@ describe("POST /v1/projects/{projectId}/snapshots/{snapshotId}/restore", () => {
     const badId = await s.post(url("not-an-id!"));
     expectProblem(badId, 422, "/validation-failed");
     expect(s.calls).toHaveLength(0);
+  });
+
+  it("a save error is a plain 500 and is logged with its code", async () => {
+    const s = setup({
+      restore: async () => {
+        throw new SaveError("too-many-writes", "999 writes exceed one commit's limit.");
+      },
+    });
+    const res = await s.post(url("s1"));
+
+    expectProblem(res, 500, "/internal");
+    expect(JSON.stringify(res.body)).not.toContain("writes");
+    const lines = s.snapshotLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^warn /);
+    expect(lines[0]).toContain('"outcome":"too-many-writes"');
   });
 });
