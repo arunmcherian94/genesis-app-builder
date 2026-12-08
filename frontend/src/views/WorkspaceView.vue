@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import ChatPanel from '@/components/workspace/ChatPanel.vue'
 import CodePanel from '@/components/workspace/CodePanel.vue'
-import PreviewPlaceholder from '@/components/workspace/PreviewPlaceholder.vue'
+import PreviewPanel from '@/components/workspace/PreviewPanel.vue'
+import SnapshotsSheet from '@/components/workspace/SnapshotsSheet.vue'
 import WorkspaceTopBar from '@/components/workspace/WorkspaceTopBar.vue'
 import { editorNotice, tabsToKeepAfterRun } from '@/components/workspace/chatRun'
 import { useGeneration } from '@/composables/useGeneration'
 import { useLocations } from '@/composables/useLocations'
 import { useMessages } from '@/composables/useMessages'
+import { usePreview } from '@/composables/usePreview'
 import { useProject } from '@/composables/useProject'
+import { useSnapshots } from '@/composables/useSnapshots'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useWorkspaceFiles } from '@/composables/useWorkspaceFiles'
 
@@ -43,6 +46,26 @@ watch(gen.outcome, (outcome) => {
 const location = computed(
   () => locations.value.find((l) => l.locationId === project.value?.locationId) ?? null,
 )
+
+// The preview runs the saved files in the iframe inside PreviewPanel.
+const previewPanel = ref<InstanceType<typeof PreviewPanel> | null>(null)
+const previewIframe = computed(() => previewPanel.value?.iframe ?? null)
+const preview = usePreview({
+  projectId,
+  iframe: previewIframe,
+  files: files.saved,
+  passVersion: () => project.value?.passVersion ?? null,
+  locationStatus: () => location.value?.status ?? null,
+  filesLoading: files.loading,
+})
+
+// The Snapshots sheet and Restore. After a restore the files listener and passVersion do the rest.
+const snapshotsOpen = ref(false)
+const snapshots = useSnapshots(projectId, {
+  open: snapshotsOpen,
+  isRunning: gen.isRunning,
+  anyDirty: files.anyDirty,
+})
 
 // Props want sets (cheap lookups), the composable offers predicates.
 const dirtySet = computed<ReadonlySet<string>>(() => new Set(files.dirtyPaths.value))
@@ -93,6 +116,7 @@ function onDiscard() {
         :project-name="project.name"
         :location-name="location?.locationName ?? null"
         :location-status="location?.status ?? null"
+        @open-snapshots="snapshotsOpen = true"
       />
       <ResizablePanelGroup direction="horizontal" class="min-h-0 flex-1">
         <ResizablePanel :default-size="30" :min-size="20">
@@ -137,9 +161,28 @@ function onDiscard() {
         </ResizablePanel>
         <ResizableHandle with-handle />
         <ResizablePanel :default-size="25" :min-size="15">
-          <PreviewPlaceholder />
+          <PreviewPanel
+            ref="previewPanel"
+            :state="preview.state.value"
+            :error-detail="preview.errorDetail.value"
+            :location-name="location?.locationName ?? null"
+            @refresh="preview.refresh"
+          />
         </ResizablePanel>
       </ResizablePanelGroup>
+      <SnapshotsSheet
+        v-model:open="snapshotsOpen"
+        :rows="snapshots.rows.value"
+        :loading="snapshots.loading.value"
+        :error="snapshots.error.value"
+        :latest-snapshot-id="project.latestSnapshotId"
+        :generations-by-id="chat.generationsById.value"
+        :can-restore="snapshots.canRestore.value"
+        :blocked-reason="snapshots.blockedReason.value"
+        :restoring="snapshots.restoring.value"
+        :restore-error="snapshots.restoreError.value"
+        @restore="snapshots.restore"
+      />
     </template>
   </div>
 </template>

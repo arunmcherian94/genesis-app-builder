@@ -3,6 +3,9 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ArrowLeftIcon } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+
+const emit = defineEmits<{ 'open-snapshots': [] }>()
 
 const props = defineProps<{
   projectName: string
@@ -34,5 +37,6 @@ const badge = computed(() => {
     <span class="text-muted-foreground" aria-hidden="true">/</span>
     <h1 class="truncate text-sm font-medium">{{ projectName }}</h1>
     <Badge :variant="badge.variant" class="ml-auto">{{ badge.label }}</Badge>
+    <Button size="sm" variant="outline" @click="emit('open-snapshots')">Snapshots</Button>
   </header>
 </template>
