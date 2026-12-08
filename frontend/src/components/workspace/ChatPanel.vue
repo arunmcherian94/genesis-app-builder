@@ -36,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'retry-load': [] }>()
 
 const prompt = ref('')
+const promptBox = useTemplateRef<InstanceType<typeof PromptBox>>('promptBox')
 const scroller = useTemplateRef<HTMLDivElement>('scroller')
 
 // useGeneration hands out deeply readonly state; the cards only read it, so the readonly
@@ -58,6 +59,13 @@ const hiddenMessageId = computed(() =>
 const anchor = computed(() =>
   showPlan.value ? runAnchorIndex(props.messages, props.gen.generationId.value) : -1,
 )
+
+// "Use this prompt": fill the box and put the cursor there, so Enter sends it.
+async function usePrompt(text: string) {
+  prompt.value = text
+  await nextTick()
+  promptBox.value?.focus()
+}
 
 async function onSend(text: string) {
   prompt.value = ''
@@ -136,7 +144,7 @@ watch(
         v-else-if="outcome?.kind === 'refused'"
         :reason="outcome.reason"
         :example-prompt="outcome.examplePrompt"
-        @use-prompt="prompt = $event"
+        @use-prompt="usePrompt"
       />
       <ErrorCard
         v-else-if="outcome?.kind === 'error'"
@@ -149,6 +157,7 @@ watch(
     </div>
     <div class="shrink-0 border-t p-3">
       <PromptBox
+        ref="promptBox"
         v-model="prompt"
         :running="gen.isRunning.value"
         :dirty="dirty"
