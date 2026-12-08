@@ -249,14 +249,14 @@ describe("firestoreSnapshotsRepo.restore", () => {
       latestSnapshotId: "x", manifestFunctions: [], hasUnsnapshottedEdits: false, schemaVersion: 1,
       createdAt: EARLIER, updatedAt: EARLIER,
     });
-    const foreign = await otherRef.collection("snapshots").add({
+    const foreignRef = await otherRef.collection("snapshots").add({
       ownerId: uid, format: "inline-v1", source: "generation", generationId: "g1", restoredFrom: null,
       files: [{ path: "src/App.vue", content: APP }], fileCount: 1, totalBytes: Buffer.byteLength(APP),
       createdAt: EARLIER, schemaVersion: 1,
     });
     await putFile("src/App.vue", "<template>keep</template>\n");
 
-    const result = await repo.restore({ uid, projectId, snapshotId: foreign, requestTimeoutMs: TIMEOUT_MS });
+    const result = await repo.restore({ uid, projectId, snapshotId: foreignRef.id, requestTimeoutMs: TIMEOUT_MS });
 
     expect(result).toEqual({ ok: false, kind: "snapshot-not-found" });
     expect((await projectRef().get()).get("passVersion")).toBe(1);

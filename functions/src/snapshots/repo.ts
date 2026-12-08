@@ -20,7 +20,7 @@ import {
   snapshotFiles,
 } from "../generation/repo.js";
 import { RESERVED_PATHS, SERVER_OWNED_PATHS } from "../generation/validator.js";
-import { encodePath, MANIFEST_PATH } from "../lib/paths.js";
+import { encodePath, MANIFEST_PATH, normalisePath } from "../lib/paths.js";
 
 export interface RestoreInput {
   uid: string;
@@ -82,6 +82,9 @@ function inlineFiles(data: DocumentData): Map<string, string> | null {
     if (typeof entry !== "object" || entry === null) return null;
     const { path, content } = entry as { path?: unknown; content?: unknown };
     if (typeof path !== "string" || typeof content !== "string") return null;
+    // Only canonical paths: anything else would make encodePath throw (a 500) further on.
+    const normalised = normalisePath(path);
+    if (!normalised.ok || normalised.path !== path) return null;
     files.set(path, content);
   }
   return files;
