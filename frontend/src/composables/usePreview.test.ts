@@ -279,3 +279,138 @@ describe('usePreview', () => {
     expect(clients).toHaveLength(1)
   })
 })
+
+describe('usePreview: one shared debounce', () => {
+  const V2 = { ...FILES, 'src/App.vue': '<template>v2</template>' }
+
+  it('files then passVersion inside one debounce → one restart, no updateSandbox', async () => {
+    const { api, files, passVersion } = mount()
+    await settle()
+    files.value = V2
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(previewUpdateDebounceMs - 1)
+    passVersion.value = 2
+    await settle()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+    expect(loadSandpackClient).toHaveBeenCalledTimes(2)
+    expect(clients[0]!.updateSandbox).not.toHaveBeenCalled()
+    expect(clients[1]!.updateSandbox).not.toHaveBeenCalled()
+    expect(runtimeOf(clients[1]!)).toContain('"pass-2"')
+    expect(clients[1]!.setup.files['/src/App.vue']!.code).toBe('<template>v2</template>')
+    expect(api.state.value).toBe('ready')
+  })
+
+  it('passVersion then files inside one debounce → one restart', async () => {
+    const { api, files, passVersion } = mount()
+    await settle()
+    passVersion.value = 2
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(previewUpdateDebounceMs - 1)
+    files.value = V2
+    await settle()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+    expect(loadSandpackClient).toHaveBeenCalledTimes(2)
+    expect(clients[0]!.updateSandbox).not.toHaveBeenCalled()
+    expect(clients[1]!.updateSandbox).not.toHaveBeenCalled()
+    expect(clients[1]!.setup.files['/src/App.vue']!.code).toBe('<template>v2</template>')
+    expect(api.state.value).toBe('ready')
+  })
+
+  it('files and passVersion in separate debounces → updateSandbox, then restart', async () => {
+    const { api, files, passVersion } = mount()
+    await settle()
+    files.value = V2
+    await settle()
+    expect(clients[0]!.updateSandbox).toHaveBeenCalledTimes(1)
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+
+    passVersion.value = 2
+    await settle()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+    expect(loadSandpackClient).toHaveBeenCalledTimes(2)
+    expect(clients[0]!.destroy).toHaveBeenCalled()
+    expect(runtimeOf(clients[1]!)).toContain('"pass-2"')
+    expect(clients[1]!.setup.files['/src/App.vue']!.code).toBe('<template>v2</template>')
+    expect(clients[1]!.updateSandbox).not.toHaveBeenCalled()
+    expect(api.state.value).toBe('ready')
+  })
+
+  it('files saved while a start is in flight → sent once after the start finishes', async () => {
+    let finishLoad: () => void = () => {}
+    loadSandpackClient.mockImplementationOnce(
+      (_el, setup) =>
+        new Promise<FakeClient>((resolve) => {
+          finishLoad = () => {
+            const c: FakeClient = {
+              setup,
+              updateSandbox: vi.fn<(setup: SandboxSetup) => void>(),
+              destroy: vi.fn<() => void>(),
+            }
+            clients.push(c)
+            resolve(c)
+          }
+        }),
+    )
+    const { api, files } = mount()
+    await settle() // the pass is in, Sandpack is still starting
+    expect(api.state.value).toBe('loading')
+
+    files.value = V2
+    await settle() // the debounce fires mid-start: nothing is sent yet
+    expect(clients).toHaveLength(0)
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+
+    finishLoad()
+    await settle() // the follow-up debounce
+    expect(api.state.value).toBe('ready')
+    expect(clients[0]!.setup.files['/src/App.vue']!.code).toBe(FILES['src/App.vue'])
+    expect(clients[0]!.updateSandbox).toHaveBeenCalledTimes(1)
+    expect(clients[0]!.updateSandbox.mock.calls[0]![0].files['/src/App.vue']!.code).toBe(
+      '<template>v2</template>',
+    )
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+    expect(loadSandpackClient).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed start then Refresh → recovers to ready', async () => {
+    loadSandpackClient.mockRejectedValueOnce(new Error('sandbox failed'))
+    const { api } = mount()
+    await settle()
+    expect(api.state.value).toBe('error')
+    expect(api.errorDetail.value).toBe('Could not start the preview.')
+
+    api.refresh()
+    await settle(0)
+    expect(api.state.value).toBe('ready')
+    expect(api.errorDetail.value).toBeNull()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+    expect(clients).toHaveLength(1)
+  })
+
+  it('dispose clears the debounce timer and the visibilitychange listener', async () => {
+    const add = vi.spyOn(document, 'addEventListener')
+    const remove = vi.spyOn(document, 'removeEventListener')
+    try {
+      const { scope, files, passVersion } = mount()
+      const listener = add.mock.calls.find((c) => c[0] === 'visibilitychange')![1]
+      await settle()
+      expect(apiFetch).toHaveBeenCalledTimes(1)
+
+      // A change is waiting in the debounce when the panel goes away.
+      files.value = { ...FILES, 'src/App.vue': 'late' }
+      passVersion.value = 2
+      await nextTick()
+      scope.stop()
+      expect(remove).toHaveBeenCalledWith('visibilitychange', listener)
+
+      await vi.advanceTimersByTimeAsync(PASS_TTL_MS)
+      expect(apiFetch).toHaveBeenCalledTimes(1)
+      expect(loadSandpackClient).toHaveBeenCalledTimes(1)
+      expect(clients[0]!.updateSandbox).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      add.mockRestore()
+      remove.mockRestore()
+    }
+  })
+})
