@@ -17,7 +17,7 @@ const {
   error: locationsError,
   retry: retryLocations,
 } = useLocations()
-const { data: me, loading, error, load } = useMe()
+const { error, load } = useMe()
 
 // Leaving the dashboard is handled by this watcher: it fires on our own sign-out too.
 useAuthRedirect()
@@ -45,8 +45,7 @@ async function onSignOut() {
     <header class="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
       <span class="text-lg font-semibold">Genesis</span>
       <div class="flex min-w-0 items-center gap-3">
-        <!-- Hidden on narrow screens (the page body says "Signed in as …"); truncated otherwise. -->
-        <span class="text-muted-foreground hidden max-w-64 truncate text-sm sm:inline">{{
+        <span class="text-muted-foreground max-w-40 truncate text-sm sm:max-w-64">{{
           user?.email
         }}</span>
         <Button variant="outline" size="sm" :disabled="signingOut" @click="onSignOut">
@@ -60,10 +59,10 @@ async function onSignOut() {
         <AlertDescription>{{ signOutError }}</AlertDescription>
       </Alert>
 
+      <!-- GET /v1/me checks that the API accepts the session; only a failure is shown (the email
+           is already in the header). -->
       <div aria-live="polite">
-        <p v-if="loading" class="text-muted-foreground">Loading your account...</p>
-        <p v-else-if="me">Signed in as {{ me.email }}</p>
-        <Alert v-else-if="error" variant="destructive" role="alert">
+        <Alert v-if="error" variant="destructive" role="alert">
           <AlertTitle>{{ error.title }}</AlertTitle>
           <AlertDescription>
             <p v-if="error.detail">{{ error.detail }}</p>
