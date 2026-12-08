@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,6 +36,7 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 
 const { create, pending, error: createError, clearError } = useProjectActions()
+const router = useRouter()
 
 const name = ref('')
 const description = ref('')
@@ -67,12 +69,15 @@ function keepOpenWhilePending(e: Event) {
 
 async function onSubmit() {
   if (!canSubmit.value) return
-  const ok = await create({
+  const id = await create({
     name: name.value.trim(),
     ...(description.value.trim() ? { description: description.value.trim() } : {}),
     locationId: locationId.value,
   })
-  if (ok) open.value = false // close only on success; the list updates through the live listener
+  if (id === null) return // stays open with the error
+  open.value = false
+  // Straight into the new project: describing the app is the next step.
+  await router.push({ name: 'workspace', params: { projectId: id } })
 }
 </script>
 

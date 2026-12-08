@@ -16,8 +16,8 @@ describe('useProjectActions', () => {
   it('create POSTs the body', async () => {
     apiFetch.mockResolvedValue({ id: 'p1' })
     const a = useProjectActions()
-    const ok = await a.create({ name: 'N', description: 'D', locationId: 'L1' })
-    expect(ok).toBe(true)
+    const id = await a.create({ name: 'N', description: 'D', locationId: 'L1' })
+    expect(id).toBe('p1')
     const [path, init] = apiFetch.mock.calls[0]!
     expect(path).toBe('/v1/projects')
     expect(init!.method).toBe('POST')
@@ -62,7 +62,7 @@ describe('useProjectActions', () => {
   it('falls back to the title, and to a generic message for non-API errors', async () => {
     const a = useProjectActions()
     apiFetch.mockRejectedValueOnce(new ApiError({ status: 500, title: 'Server error' }))
-    await a.create({ name: 'N', locationId: 'L' })
+    expect(await a.create({ name: 'N', locationId: 'L' })).toBeNull()
     expect(a.error.value).toBe('Server error')
     apiFetch.mockRejectedValueOnce(new Error('boom'))
     await a.create({ name: 'N', locationId: 'L' })
@@ -77,10 +77,10 @@ describe('useProjectActions', () => {
     const p = a.create({ name: 'N', locationId: 'L' })
     expect(a.pending.value).toBe(true)
     expect(a.error.value).toBeNull()
-    expect(await a.create({ name: 'M', locationId: 'L' })).toBe(false)
+    expect(await a.create({ name: 'M', locationId: 'L' })).toBeNull()
     expect(apiFetch).toHaveBeenCalledTimes(1)
-    resolve({})
-    expect(await p).toBe(true)
+    resolve({ id: 'p9' })
+    expect(await p).toBe('p9')
     expect(a.pending.value).toBe(false)
   })
 })

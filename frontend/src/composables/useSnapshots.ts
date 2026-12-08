@@ -47,16 +47,35 @@ export function sourceLabel(source: SnapshotSource): string {
   return SOURCE_LABELS[source]
 }
 
+// What a row is, for the snapshots that have no run summary to show.
+const SOURCE_NOTES: Record<SnapshotSource, string | null> = {
+  generation: null,
+  manual: 'Your hand edits, saved before they were replaced',
+  restore: 'An earlier version, restored',
+}
+
+/** The row's description line for manual and restore snapshots (a generation shows its summary). */
+export function sourceNote(source: SnapshotSource): string | null {
+  return SOURCE_NOTES[source]
+}
+
 /** The row for the project's newest snapshot gets the "Current" marker. */
 export function isCurrent(row: { id: string }, latestSnapshotId: string | null): boolean {
   return latestSnapshotId !== null && row.id === latestSnapshotId
 }
 
-/** The first non-empty line of a run's summary, or null when there is none. */
-export function summaryFirstLine(summary: string | null | undefined): string | null {
-  if (!summary) return null
-  const line = summary.split('\n').find((l) => l.trim() !== '')
-  return line ? line.trim() : null
+/** A run's summary for its snapshot row, trimmed; null when there is none. */
+export function snapshotSummary(summary: string | null | undefined): string | null {
+  const text = summary?.trim() ?? ''
+  return text === '' ? null : text
+}
+
+// About two lines of the sheet's width: longer summaries start collapsed, with "Show more".
+const SUMMARY_PREVIEW_CHARS = 110
+
+/** Whether a summary is long enough to need "Show more" (more than two lines, or several paragraphs). */
+export function summaryNeedsToggle(summary: string): boolean {
+  return summary.length > SUMMARY_PREVIEW_CHARS || summary.includes('\n')
 }
 
 /** "8 Dec, 14:05" in the browser's locale; empty while the server time is still pending. */

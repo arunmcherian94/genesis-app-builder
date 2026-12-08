@@ -14,7 +14,7 @@ Run on the deployed URLs: app https://genesis-app-builder-989e5.web.app
 ## Steps
 
 1. Open the app URL while signed out. Expect: you are redirected to the login page.
-2. Sign up with the new email and a password. Expect: you land on the dashboard. It shows "Signed in as <email>", "Connected sub-accounts: Not connected", and an empty Projects card.
+2. Sign up with the new email and a password. Expect: you land on the dashboard. The header shows your email; the page shows "Connected sub-accounts: Not connected", and an empty Projects card.
 3. Refresh the page. Expect: you are still signed in and on the dashboard.
 4. Click "Connect a sub-account". Expect: HighLevel's sub-account picker opens. Log in as admin, choose "Genesis Test Location", and allow access. Expect: you are back on the dashboard with a "Connected: Genesis Test Location" message and a "connected" badge.
 5. Click "New project". Expect: a dialog with a name field, a description field, and a sub-account dropdown with nothing selected. The Create button is disabled until you enter a name and choose a sub-account.

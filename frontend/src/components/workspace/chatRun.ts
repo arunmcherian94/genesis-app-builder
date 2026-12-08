@@ -1,6 +1,12 @@
 import type { DeepReadonly } from 'vue'
-import type { GenerationRecord, RunOutcome, RunSummary } from '@/composables/useGeneration'
+import type {
+  GenerationRecord,
+  RunOutcome,
+  RunProblem,
+  RunSummary,
+} from '@/composables/useGeneration'
 import type { MessageItem } from '@/composables/useMessages'
+import { formatWait } from './format'
 
 /** The summary card data for a message's joined run record; null unless it completed or ended partial. */
 export function summaryFromRecord(rec: GenerationRecord | null): RunSummary | null {
@@ -48,7 +54,7 @@ export function retryButtonState(retryInSeconds: number, dirty: boolean): RetryB
   const waiting = retryInSeconds > 0
   return {
     disabled: waiting || dirty,
-    label: waiting ? `Retry in ${retryInSeconds}s` : 'Retry',
+    label: waiting ? `Retry in ${formatWait(retryInSeconds)}` : 'Retry',
     hint: dirty ? UNSAVED_HINT : null,
   }
 }
@@ -105,13 +111,97 @@ export function duplicateOutcomeMessageId(
   return match?.id ?? null
 }
 
+/** A notice for the code panel while a run is going: its text and how loudly it shows. */
+export interface EditorNotice {
+  text: string
+  /** `info`: a quiet toolbar line. `warning`: an amber bar above the editor (easy to miss otherwise). */
+  tone: 'info' | 'warning'
+}
+
 /**
- * The line in the editor toolbar while a run is going (spec S7 AC9). Following the run record
- * (after a refresh, or a dropped stream) the editor shows the files as saved before the run,
- * because the record holds no streamed text; a live run streams the code into the tabs.
+ * The code panel's notice while a run is going (spec S7 AC9). Following the run record (after a
+ * refresh, or a dropped stream) the editor shows the files as saved before the run, because the
+ * record holds no streamed text: a warning, since the code on screen is not what is being written.
+ * A live run streams the code into the tabs: a quiet line.
  */
-export function editorNotice(mode: 'idle' | 'live' | 'record'): string | null {
-  if (mode === 'record') return 'New code appears when the run finishes'
-  if (mode === 'live') return 'Read-only while the run writes the code'
+export function editorNotice(mode: 'idle' | 'live' | 'record'): EditorNotice | null {
+  if (mode === 'record')
+    return {
+      text: 'A run is in progress. New code appears here when it finishes; the editor shows the files as they were before it.',
+      tone: 'warning',
+    }
+  if (mode === 'live') return { text: 'Read-only while the run writes the code', tone: 'info' }
   return null
+}
+
+/**
+ * True when a send ended without a run on the server: an error and no run ID (refused before the
+ * stream, e.g. a limit or a run in progress, or the stream never started). The prompt was not
+ * saved to the chat, so the box gets it back.
+ */
+export function keepPromptAfterSend(
+  outcome: DeepReadonly<RunOutcome> | null,
+  generationId: string | null,
+): boolean {
+  return outcome?.kind === 'error' && generationId === null
+}
+
+/** How the error card shows a problem. */
+export interface ErrorCardView {
+  /** `neutral` for an expected limit (not the user's or our fault), `error` for a failure. */
+  tone: 'neutral' | 'error'
+  title: string
+  /** The line under the title, or null when there is nothing to add to it. */
+  detail: string | null
+  /** The request ID helps report a failure; it is noise on an expected limit. */
+  showRequestId: boolean
+}
+
+/** The problem type's last path segment (`…/problems/rate-limited` → `rate-limited`). */
+function problemName(type: string | undefined): string {
+  return type === undefined ? '' : (type.split('/').pop() ?? '')
+}
+
+function sendAgainLine(retryInSeconds: number): string {
+  return retryInSeconds > 0
+    ? `You can send again in ${formatWait(retryInSeconds)}.`
+    : 'You can send again now.'
+}
+
+/**
+ * Expected limits get a calm card in plain words with a live countdown; anything else stays an
+ * error card, without a detail line that only repeats the title. Display only: the server's
+ * problem text is unchanged.
+ */
+export function errorCardView(problem: DeepReadonly<RunProblem>, retryInSeconds: number): ErrorCardView {
+  switch (problemName(problem.type)) {
+    case 'rate-limited':
+      return {
+        tone: 'neutral',
+        title: 'Generation limit reached',
+        detail: `You've used the generations allowed for now. ${sendAgainLine(retryInSeconds)}`,
+        showRequestId: false,
+      }
+    case 'spend-cap-reached':
+      return {
+        tone: 'neutral',
+        title: "Today's generation budget is used up",
+        detail: `Genesis has reached its daily spending limit for all users. ${sendAgainLine(retryInSeconds)}`,
+        showRequestId: false,
+      }
+    case 'generation-in-progress':
+      return {
+        tone: 'neutral',
+        title: 'Another generation is running',
+        detail: 'Wait for it to finish (it may be in another tab), then try again.',
+        showRequestId: false,
+      }
+  }
+  const detail = problem.detail?.trim() ?? ''
+  return {
+    tone: 'error',
+    title: problem.title,
+    detail: detail === '' || detail === problem.title.trim() ? null : detail,
+    showRequestId: true,
+  }
 }

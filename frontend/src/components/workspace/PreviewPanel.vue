@@ -25,8 +25,9 @@ defineExpose({ iframe })
 <template>
   <div class="flex h-full flex-col">
     <div class="flex h-10 shrink-0 items-center gap-2 border-b px-3">
-      <span class="truncate text-sm font-medium">Preview</span>
-      <span v-if="locationName" class="truncate text-xs text-muted-foreground">
+      <span class="shrink-0 text-sm font-medium">Preview</span>
+      <!-- The top bar names the sub-account too; on narrow panels this copy would squeeze "Preview". -->
+      <span v-if="locationName" class="hidden truncate text-xs text-muted-foreground xl:inline">
         {{ locationName }}
       </span>
       <Button

@@ -8,6 +8,7 @@ import type { MessageItem as Message } from '@/composables/useMessages'
 import { chatHistoryLimit } from '@/config'
 import {
   duplicateOutcomeMessageId,
+  keepPromptAfterSend,
   runAnchorIndex,
   showLiveSummary,
   summaryFromRecord,
@@ -36,6 +37,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'retry-load': [] }>()
 
 const prompt = ref('')
+const promptBox = useTemplateRef<InstanceType<typeof PromptBox>>('promptBox')
 const scroller = useTemplateRef<HTMLDivElement>('scroller')
 
 // useGeneration hands out deeply readonly state; the cards only read it, so the readonly
@@ -59,9 +61,20 @@ const anchor = computed(() =>
   showPlan.value ? runAnchorIndex(props.messages, props.gen.generationId.value) : -1,
 )
 
+// "Use this prompt": fill the box and put the cursor there, so Enter sends it.
+async function usePrompt(text: string) {
+  prompt.value = text
+  await nextTick()
+  promptBox.value?.focus()
+}
+
 async function onSend(text: string) {
   prompt.value = ''
   await props.gen.send(text)
+  // Refused before a run started (limit, run in progress, prompt rejected): nothing was saved,
+  // so the prompt is not in the chat. Put it back in the box instead of losing it.
+  if (keepPromptAfterSend(props.gen.outcome.value, props.gen.generationId.value) && prompt.value === '')
+    prompt.value = text
 }
 
 // Like Send, Retry waits until unsaved edits are saved or discarded (the button is disabled too).
@@ -136,7 +149,7 @@ watch(
         v-else-if="outcome?.kind === 'refused'"
         :reason="outcome.reason"
         :example-prompt="outcome.examplePrompt"
-        @use-prompt="prompt = $event"
+        @use-prompt="usePrompt"
       />
       <ErrorCard
         v-else-if="outcome?.kind === 'error'"
@@ -149,6 +162,7 @@ watch(
     </div>
     <div class="shrink-0 border-t p-3">
       <PromptBox
+        ref="promptBox"
         v-model="prompt"
         :running="gen.isRunning.value"
         :dirty="dirty"
