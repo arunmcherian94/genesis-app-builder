@@ -2,7 +2,7 @@
 
 Genesis lets a user sign in, connect a HighLevel sub-account with OAuth, create a project and describe an app in chat. An LLM (Claude, streaming) then writes a small Vue 3 + TypeScript app that calls the real HighLevel Contacts, Conversations and Calendars APIs. The code streams live into a Monaco editor. A Sandpack preview runs the app against the sub-account's real data, and every generation creates a snapshot you can restore.
 
-**Loom walkthrough:** _link added on submission_
+**Loom walkthrough:** https://www.loom.com/share/dd9b55d461cb458a80ebd29c8917a9a0
 
 ## Live URLs
 
