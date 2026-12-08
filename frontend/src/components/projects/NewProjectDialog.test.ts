@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { ConnectedLocation } from '@/composables/useLocations'
 import NewProjectDialog from './NewProjectDialog.vue'
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn<() => Promise<void>>() }) }))
 vi.mock('@/composables/useProjectActions', async () => {
   const { ref } = await import('vue')
   return {
