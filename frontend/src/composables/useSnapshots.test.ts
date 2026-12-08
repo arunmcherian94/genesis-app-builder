@@ -46,6 +46,7 @@ import {
   formatSnapshotTime,
   isCurrent,
   sourceLabel,
+  sourceNote,
   summaryFirstLine,
   useSnapshots,
 } from './useSnapshots'
@@ -94,6 +95,9 @@ describe('useSnapshots', () => {
     expect(sourceLabel('generation')).toBe('Generation')
     expect(sourceLabel('manual')).toBe('Manual')
     expect(sourceLabel('restore')).toBe('Restore')
+    expect(sourceNote('generation')).toBeNull()
+    expect(sourceNote('manual')).toContain('hand edits')
+    expect(sourceNote('restore')).toContain('restored')
     expect(isCurrent({ id: 's2' }, 's2')).toBe(true)
     expect(isCurrent({ id: 's1' }, 's2')).toBe(false)
     expect(isCurrent({ id: 's1' }, null)).toBe(false)

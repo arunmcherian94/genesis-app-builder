@@ -24,6 +24,7 @@ import {
   formatSnapshotTime,
   isCurrent,
   sourceLabel,
+  sourceNote,
   summaryFirstLine,
   type SnapshotRow,
 } from '@/composables/useSnapshots'
@@ -59,7 +60,8 @@ function confirm() {
   pendingId.value = null
 }
 function summaryOf(row: SnapshotRow): string | null {
-  if (row.source !== 'generation' || row.generationId === null) return null
+  if (row.source !== 'generation') return sourceNote(row.source)
+  if (row.generationId === null) return null
   return summaryFirstLine(props.generationsById.get(row.generationId)?.summary)
 }
 </script>

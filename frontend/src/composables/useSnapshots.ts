@@ -47,6 +47,18 @@ export function sourceLabel(source: SnapshotSource): string {
   return SOURCE_LABELS[source]
 }
 
+// What a row is, for the snapshots that have no run summary to show.
+const SOURCE_NOTES: Record<SnapshotSource, string | null> = {
+  generation: null,
+  manual: 'Your hand edits, kept before a run or a restore replaced them',
+  restore: 'An earlier version, restored',
+}
+
+/** The row's description line for manual and restore snapshots (a generation shows its summary). */
+export function sourceNote(source: SnapshotSource): string | null {
+  return SOURCE_NOTES[source]
+}
+
 /** The row for the project's newest snapshot gets the "Current" marker. */
 export function isCurrent(row: { id: string }, latestSnapshotId: string | null): boolean {
   return latestSnapshotId !== null && row.id === latestSnapshotId
