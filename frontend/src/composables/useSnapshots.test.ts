@@ -144,6 +144,17 @@ describe('useSnapshots', () => {
     expect(apiFetch).not.toHaveBeenCalled()
   })
 
+  it('confirm while blocked shows the reason', async () => {
+    const { api, anyDirty, isRunning } = mount({ dirty: true })
+    expect(await api.restore('s1')).toBe(false)
+    expect(api.restoreError.value).toBe('Save or discard your changes first')
+    anyDirty.value = false
+    isRunning.value = true
+    expect(await api.restore('s1')).toBe(false)
+    expect(api.restoreError.value).toBe('Wait for the current run to finish')
+    expect(apiFetch).not.toHaveBeenCalled()
+  })
+
   it('failure keeps the sheet with the detail', async () => {
     apiFetch.mockRejectedValue(
       new ApiError({ status: 409, title: 'Conflict', detail: 'A run is in progress.' }),

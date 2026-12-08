@@ -160,7 +160,12 @@ export function useSnapshots(projectId: string, opts: SnapshotsOptions) {
 
   /** Restores a snapshot. True on success; on failure `restoreError` holds the reason. */
   async function restore(snapshotId: string): Promise<boolean> {
-    if (!canRestore.value) return false
+    if (!canRestore.value) {
+      // A confirmed Restore must never silently do nothing. (While another restore is running
+      // there is no reason to show; that one reports its own outcome.)
+      if (blockedReason.value !== null) restoreError.value = blockedReason.value
+      return false
+    }
     restoring.value = snapshotId
     restoreError.value = null
     try {
