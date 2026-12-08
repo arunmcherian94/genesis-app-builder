@@ -90,12 +90,12 @@ function toggle(id: string) {
           <AlertDescription>{{ restoreError }}</AlertDescription>
         </Alert>
         <p v-if="blockedReason" class="text-xs text-muted-foreground">{{ blockedReason }}</p>
-        <div v-if="hasUnsnapshottedEdits && !loading && !error" class="rounded-md border p-3">
+        <div v-if="hasUnsnapshottedEdits" class="rounded-md border p-3">
           <div class="flex items-center gap-2">
             <span class="text-sm font-medium">Your edits</span>
             <Badge variant="secondary">Current</Badge>
           </div>
-          <p class="mt-1 text-xs">
+          <p class="mt-1 text-xs text-muted-foreground">
             Saved, not in a snapshot yet. Kept as a manual snapshot before the next run or
             restore.
           </p>

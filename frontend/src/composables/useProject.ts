@@ -9,7 +9,7 @@ export interface ProjectDetail {
   locationId: string
   /** Bumped by the server on every applied run and restore; the preview fetches a new pass then. */
   passVersion: number
-  /** The snapshot the project's files match now (marked "Current" in the Snapshots sheet). */
+  /** The newest snapshot ("Current" in the Snapshots sheet unless hand edits were saved since). */
   latestSnapshotId: string | null
   /** Hand edits were saved since the latest snapshot; they are kept before the next run or restore. */
   hasUnsnapshottedEdits: boolean
