@@ -47,7 +47,7 @@ defineExpose({ focus })
         type="button"
         size="xs"
         variant="outline"
-        class="h-auto whitespace-normal py-1 text-left"
+        class="h-auto max-w-full whitespace-normal py-1 text-left"
         :disabled="running"
         @click="prompt = t"
       >
