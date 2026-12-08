@@ -3,6 +3,7 @@ import type { GenerationRecord, RunOutcome } from '@/composables/useGeneration'
 import {
   duplicateOutcomeMessageId,
   editorNotice,
+  keepPromptAfterSend,
   retryButtonState,
   runAnchorIndex,
   showLiveSummary,
@@ -182,3 +183,16 @@ describe('editorNotice', () => {
     expect(editorNotice('idle')).toBeNull()
   })
 })
+
+describe('keepPromptAfterSend', () => {
+  const rejected: RunOutcome = { kind: 'error', problem: { title: 'Too many requests', status: 429 } }
+  it('keeps the prompt when the send was refused before a run started', () => {
+    expect(keepPromptAfterSend(rejected, null)).toBe(true)
+  })
+  it('does not when a run started (its prompt is in the chat) or the run ended otherwise', () => {
+    expect(keepPromptAfterSend(rejected, 'g1')).toBe(false)
+    expect(keepPromptAfterSend(done, 'g1')).toBe(false)
+    expect(keepPromptAfterSend(null, null)).toBe(false)
+  })
+})
+

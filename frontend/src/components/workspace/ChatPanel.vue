@@ -8,6 +8,7 @@ import type { MessageItem as Message } from '@/composables/useMessages'
 import { chatHistoryLimit } from '@/config'
 import {
   duplicateOutcomeMessageId,
+  keepPromptAfterSend,
   runAnchorIndex,
   showLiveSummary,
   summaryFromRecord,
@@ -70,6 +71,10 @@ async function usePrompt(text: string) {
 async function onSend(text: string) {
   prompt.value = ''
   await props.gen.send(text)
+  // Refused before a run started (limit, run in progress, prompt rejected): nothing was saved,
+  // so the prompt is not in the chat. Put it back in the box instead of losing it.
+  if (keepPromptAfterSend(props.gen.outcome.value, props.gen.generationId.value) && prompt.value === '')
+    prompt.value = text
 }
 
 // Like Send, Retry waits until unsaved edits are saved or discarded (the button is disabled too).

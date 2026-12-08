@@ -115,3 +115,16 @@ export function editorNotice(mode: 'idle' | 'live' | 'record'): string | null {
   if (mode === 'live') return 'Read-only while the run writes the code'
   return null
 }
+
+/**
+ * True when a send ended without a run on the server: an error and no run ID (refused before the
+ * stream, e.g. a limit or a run in progress, or the stream never started). The prompt was not
+ * saved to the chat, so the box gets it back.
+ */
+export function keepPromptAfterSend(
+  outcome: DeepReadonly<RunOutcome> | null,
+  generationId: string | null,
+): boolean {
+  return outcome?.kind === 'error' && generationId === null
+}
+
